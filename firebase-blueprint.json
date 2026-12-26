@@ -1,0 +1,471 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Core authenticated user record storing non-secret identity and RBAC role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "role": {
+          "type": "string",
+          "enum": ["student", "super_admin", "admin", "assignment_reviewer", "video_reviewer", "finance_officer", "support_agent"]
+        },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["pending_approval", "active", "suspended"]
+        },
+        "emailVerified": { "type": "boolean" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "accountStatus", "createdAt"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Extended profile data for registered students.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "institution": { "type": "string", "maxLength": 160 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "accountStatus": { "type": "string", "enum": ["pending_approval", "active", "suspended"] },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "referredByCode": { "type": "string", "maxLength": 32 },
+        "preferredPaymentMethod": { "type": "string", "maxLength": 40 },
+        "preferredPaymentAccount": { "type": "string", "maxLength": 120 },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "accountStatus", "referralCode", "createdAt"]
+    },
+    "StaffProfile": {
+      "title": "StaffProfile",
+      "description": "Privileged staff member profile controlling admin portal access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "assignment_reviewer", "video_reviewer", "finance_officer", "support_agent"]
+        },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "active": { "type": "boolean" },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "invitationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "active", "createdAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Digital task or research assistance assignment posted by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "requirements": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "rewardAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "deadline": { "type": "string", "maxLength": 64 },
+        "maxSubmissions": { "type": "number" },
+        "submissionCount": { "type": "number" },
+        "attachmentUrl": { "type": "string", "maxLength": 1000 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["draft", "open", "paused", "closed", "archived"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "rewardAmount", "currency", "status", "createdBy", "createdAt"]
+    },
+    "AssignmentReservation": {
+      "title": "AssignmentReservation",
+      "description": "Tracks when a student reserves an assignment slot.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["reserved", "submitted", "released", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "studentId", "status", "createdAt"]
+    },
+    "AssignmentSubmission": {
+      "title": "AssignmentSubmission",
+      "description": "Student work submission for an assignment.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "maxLength": 128 },
+        "assignmentTitle": { "type": "string", "maxLength": 160 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 3000 },
+        "fileUrl": { "type": "string", "maxLength": 1000 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "rewardAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "correction_required", "approved", "rejected", "paid"] },
+        "reviewerId": { "type": "string", "maxLength": 128 },
+        "reviewerFeedback": { "type": "string", "maxLength": 1500 },
+        "rewardCredited": { "type": "boolean" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "studentId", "rewardAmount", "currency", "status", "rewardCredited", "createdAt"]
+    },
+    "VideoCampaign": {
+      "title": "VideoCampaign",
+      "description": "Sponsored or educational video campaign students can watch to earn verified rewards.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sourceType": { "type": "string", "enum": ["direct_video", "youtube", "external_link"] },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
+        "verificationMode": { "type": "string", "enum": ["playback_verified", "timer_assisted", "manual_review"] },
+        "rewardAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "requiredWatchSeconds": { "type": "number" },
+        "maxParticipants": { "type": "number" },
+        "participantCount": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "endDate": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["draft", "active", "paused", "closed"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sourceType", "videoUrl", "verificationMode", "rewardAmount", "currency", "requiredWatchSeconds", "status", "createdBy", "createdAt"]
+    },
+    "VideoSession": {
+      "title": "VideoSession",
+      "description": "Tracks active viewing playback checkpoints and anti-cheat signals.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "watchedSeconds": { "type": "number" },
+        "requiredWatchSeconds": { "type": "number" },
+        "tabBlurCount": { "type": "number" },
+        "seekSkipDetected": { "type": "boolean" },
+        "playbackMethod": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["in_progress", "completed", "flagged", "expired"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "studentId", "watchedSeconds", "requiredWatchSeconds", "status", "startedAt"]
+    },
+    "VideoCompletion": {
+      "title": "VideoCompletion",
+      "description": "Submitted video campaign completion awaiting or completed reviewer approval.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "campaignTitle": { "type": "string", "maxLength": 160 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 200 },
+        "watchedSeconds": { "type": "number" },
+        "requiredWatchSeconds": { "type": "number" },
+        "verificationMode": { "type": "string", "maxLength": 40 },
+        "tabBlurCount": { "type": "number" },
+        "seekSkipDetected": { "type": "boolean" },
+        "suspiciousFlag": { "type": "boolean" },
+        "rewardAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected", "paid"] },
+        "reviewerId": { "type": "string", "maxLength": 128 },
+        "reviewerNotes": { "type": "string", "maxLength": 1000 },
+        "rewardCredited": { "type": "boolean" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "sessionId", "studentId", "watchedSeconds", "requiredWatchSeconds", "rewardAmount", "currency", "status", "rewardCredited", "createdAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Student financial balance record controlled exclusively by authorized ledger operations.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "availableBalance": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "totalEarned": { "type": "number" },
+        "totalWithdrawn": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "currency", "availableBalance", "pendingBalance", "totalEarned", "totalWithdrawn"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable-style financial ledger entry.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "type": {
+          "type": "string",
+          "enum": ["assignment_reward", "video_reward", "referral_reward", "withdrawal", "withdrawal_reversal", "admin_adjustment"]
+        },
+        "status": { "type": "string", "enum": ["pending", "completed", "reversed", "failed"] },
+        "description": { "type": "string", "maxLength": 400 },
+        "reference": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "studentId", "amount", "currency", "type", "status", "description", "reference", "createdAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Student withdrawal request and payout confirmation record.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "enum": ["mpesa", "airtel_money", "bank_transfer"] },
+        "accountDetails": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "processing", "paid", "rejected", "cancelled"] },
+        "paymentReference": { "type": "string", "maxLength": 128 },
+        "adminNotes": { "type": "string", "maxLength": 600 },
+        "rejectionReason": { "type": "string", "maxLength": 600 },
+        "processedBy": { "type": "string", "maxLength": 128 },
+        "paidConfirmedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "amount", "fee", "netAmount", "currency", "paymentMethod", "accountDetails", "status", "createdAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Unique referral code mapping to a student owner.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerId", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Tracks an invited student registration and referral reward qualification.",
+      "type": "object",
+      "properties": {
+        "referrerId": { "type": "string", "maxLength": 128 },
+        "referredStudentId": { "type": "string", "maxLength": 128 },
+        "referredStudentName": { "type": "string", "maxLength": 120 },
+        "referredStudentEmail": { "type": "string", "maxLength": 200 },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["pending", "qualified", "approved", "rejected"] },
+        "commissionAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "rewardCredited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerId", "referredStudentId", "referralCode", "status", "commissionAmount", "currency", "rewardCredited", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification addressed to a specific user or broadcast.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "read", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Student support request managed by support agents and admins.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "priority": { "type": "string", "enum": ["low", "normal", "high"] },
+        "assignedTo": { "type": "string", "maxLength": 128 },
+        "lastMessagePreview": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "subject", "category", "status", "priority", "createdAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Message inside a support ticket thread.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "maxLength": 40 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "senderId", "senderName", "senderRole", "body", "createdAt"]
+    },
+    "PlatformSetting": {
+      "title": "PlatformSetting",
+      "description": "Global platform configuration, branding, legal content, and limits.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 100 },
+        "slogan": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "backgroundUrl": { "type": "string", "maxLength": 1000 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "supportEmail": { "type": "string", "maxLength": 200 },
+        "supportPhone": { "type": "string", "maxLength": 60 },
+        "registrationEnabled": { "type": "boolean" },
+        "manualApprovalRequired": { "type": "boolean" },
+        "assignmentsEnabled": { "type": "boolean" },
+        "videosEnabled": { "type": "boolean" },
+        "minWithdrawalAmount": { "type": "number" },
+        "maxWithdrawalAmount": { "type": "number" },
+        "withdrawalFee": { "type": "number" },
+        "dailyWithdrawalLimit": { "type": "number" },
+        "withdrawalProcessingTime": { "type": "string", "maxLength": 120 },
+        "referralCommission": { "type": "number" },
+        "referralEnabled": { "type": "boolean" },
+        "maxUploadSizeMb": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "currency"]
+    },
+    "StaffInvitation": {
+      "title": "StaffInvitation",
+      "description": "Pending staff role invitation created by Super Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "assignment_reviewer", "video_reviewer", "finance_officer", "support_agent"] },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "token": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "expiresAtMs": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "acceptedBy": { "type": "string", "maxLength": 128 },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "resentAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "status", "invitedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Permanent immutable audit record for administrative and financial actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetType", "createdAt"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Approved genuine student testimonial displayed on public site.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "institution": { "type": "string", "maxLength": 160 },
+        "quote": { "type": "string", "maxLength": 600 },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorName", "quote", "approved", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact form inquiry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 2500 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Core user identity and role" },
+    "/studentProfiles/{userId}": { "schema": { "$ref": "#/entities/StudentProfile" }, "description": "Student profile records" },
+    "/staffProfiles/{userId}": { "schema": { "$ref": "#/entities/StaffProfile" }, "description": "Staff RBAC profiles" },
+    "/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/Assignment" }, "description": "Available assignments" },
+    "/assignmentReservations/{reservationId}": { "schema": { "$ref": "#/entities/AssignmentReservation" }, "description": "Student assignment reservations" },
+    "/assignmentSubmissions/{submissionId}": { "schema": { "$ref": "#/entities/AssignmentSubmission" }, "description": "Student work submissions" },
+    "/videoCampaigns/{campaignId}": { "schema": { "$ref": "#/entities/VideoCampaign" }, "description": "Video earning campaigns" },
+    "/videoSessions/{sessionId}": { "schema": { "$ref": "#/entities/VideoSession" }, "description": "Verified video playback sessions" },
+    "/videoCompletions/{completionId}": { "schema": { "$ref": "#/entities/VideoCompletion" }, "description": "Submitted video completions" },
+    "/wallets/{userId}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Student wallet balance summary" },
+    "/walletTransactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable financial ledger" },
+    "/withdrawals/{withdrawalId}": { "schema": { "$ref": "#/entities/Withdrawal" }, "description": "Withdrawal requests and payout records" },
+    "/referralCodes/{code}": { "schema": { "$ref": "#/entities/ReferralCode" }, "description": "Unique referral code index" },
+    "/referrals/{referralId}": { "schema": { "$ref": "#/entities/Referral" }, "description": "Referral tracking records" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User and broadcast notifications" },
+    "/supportTickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Support tickets" },
+    "/supportMessages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Messages inside support tickets" },
+    "/platformSettings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSetting" }, "description": "Platform settings, branding, legal docs, and email templates" },
+    "/staffInvitations/{invitationId}": { "schema": { "$ref": "#/entities/StaffInvitation" }, "description": "Pending staff invitations" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs" },
+    "/testimonials/{testimonialId}": { "schema": { "$ref": "#/entities/Testimonial" }, "description": "Real approved student testimonials" },
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Public contact inquiries" }
+  }
+}

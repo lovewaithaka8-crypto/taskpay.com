@@ -1,0 +1,310 @@
+import React, { useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Bell,
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  FileText,
+  History,
+  LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  Mail,
+  Menu,
+  PlaySquare,
+  Scale,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  User,
+  UserCog,
+  Users,
+  Video,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { PolicyReacceptanceBanner } from './PolicyReacceptanceBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_LABELS, formatMoney } from '../lib/constants';
+import { PermissionKey } from '../lib/permissions';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: React.ReactNode;
+  end?: boolean;
+  requiredPermission?: PermissionKey;
+}
+
+const STUDENT_ITEMS: NavItem[] = [
+  { to: '/dashboard', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/dashboard/assignments', label: 'Available Assignments', icon: <Briefcase className="w-4 h-4" /> },
+  { to: '/dashboard/videos', label: 'Watch Videos', icon: <PlaySquare className="w-4 h-4" /> },
+  { to: '/dashboard/submissions', label: 'My Submissions', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/dashboard/video-history', label: 'Video History', icon: <History className="w-4 h-4" /> },
+  { to: '/dashboard/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/dashboard/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
+  { to: '/dashboard/referrals', label: 'Referrals', icon: <Users className="w-4 h-4" /> },
+  { to: '/dashboard/notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
+  { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
+  { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
+  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+];
+
+const ADMIN_ITEMS: NavItem[] = [
+  { to: '/admin', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true, requiredPermission: 'view_overview' },
+  { to: '/admin/students', label: 'Students', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_students' },
+  { to: '/admin/assignments', label: 'Assignments', icon: <Briefcase className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
+  { to: '/admin/submissions', label: 'Submissions', icon: <ClipboardCheck className="w-4 h-4" />, requiredPermission: 'review_submissions' },
+  { to: '/admin/videos', label: 'Video Campaigns', icon: <Video className="w-4 h-4" />, requiredPermission: 'manage_videos' },
+  { to: '/admin/video-reviews', label: 'Video Reviews', icon: <PlaySquare className="w-4 h-4" />, requiredPermission: 'review_videos' },
+  { to: '/admin/finance', label: 'Finance Centre', icon: <BarChart3 className="w-4 h-4" />, requiredPermission: 'view_finance' },
+  { to: '/admin/wallets', label: 'Wallets', icon: <Wallet className="w-4 h-4" />, requiredPermission: 'view_wallets' },
+  { to: '/admin/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" />, requiredPermission: 'manage_withdrawals' },
+  { to: '/admin/referrals', label: 'Referrals', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_referrals' },
+  { to: '/admin/staff', label: 'Staff & Roles', icon: <UserCog className="w-4 h-4" />, requiredPermission: 'manage_staff' },
+  { to: '/admin/notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" />, requiredPermission: 'send_notifications' },
+  { to: '/admin/support', label: 'Support Tickets', icon: <LifeBuoy className="w-4 h-4" />, requiredPermission: 'manage_support' },
+  { to: '/admin/gmail', label: 'Gmail Control Centre', icon: <Mail className="w-4 h-4" />, requiredPermission: 'manage_support' },
+  { to: '/admin/reports', label: 'Reports & Export', icon: <FileText className="w-4 h-4" />, requiredPermission: 'export_reports' },
+  { to: '/admin/policies', label: 'Legal Policies', icon: <Scale className="w-4 h-4" />, requiredPermission: 'manage_policies' },
+  { to: '/admin/settings', label: 'Configuration', icon: <Settings className="w-4 h-4" />, requiredPermission: 'manage_settings' },
+  { to: '/admin/audit-logs', label: 'Audit Logs', icon: <ScrollText className="w-4 h-4" />, requiredPermission: 'view_audit_logs' },
+];
+
+export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
+  const {
+    userRecord,
+    wallet,
+    effectiveRole,
+    hasPermission,
+    isStaff,
+    logout,
+    firebaseUser,
+    sendVerification,
+    refreshAuthProfile,
+  } = useAuth();
+  const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState('');
+
+  const items =
+    mode === 'admin'
+      ? ADMIN_ITEMS.filter((i) => !i.requiredPermission || hasPermission(i.requiredPermission))
+      : STUDENT_ITEMS;
+
+  const handleLogout = async () => {
+    await logout();
+    navigate(mode === 'admin' ? '/staff/login' : '/', { replace: true });
+  };
+
+  const handleResendVerification = async () => {
+    try {
+      await sendVerification();
+      setVerifyMsg('Verification email sent. Check your inbox and click refresh once verified.');
+    } catch {
+      setVerifyMsg('Could not send right now. Please try again shortly.');
+    }
+  };
+
+  const SidebarContent = (
+    <div className="flex flex-col h-full">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.07]">
+        <Link to="/" className="overflow-hidden">
+          {collapsed ? (
+            <span className="font-bold text-[#00D98B] text-lg">TP</span>
+          ) : (
+            <BrandLogo size="sm" />
+          )}
+        </Link>
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          className="hidden lg:flex p-1.5 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/5 cursor-pointer"
+          aria-label="Toggle sidebar width"
+        >
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] cursor-pointer"
+          aria-label="Close sidebar"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        {!collapsed && (
+          <p className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-[#64748B]">
+            {mode === 'admin' ? 'Control Centre' : 'Student Portal'}
+          </p>
+        )}
+        {items.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            onClick={() => setMobileOpen(false)}
+            title={collapsed ? item.label : undefined}
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                isActive
+                  ? 'bg-[#00D98B]/12 text-[#00D98B]'
+                  : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
+              }`
+            }
+          >
+            <span className="shrink-0">{item.icon}</span>
+            {!collapsed && <span className="truncate">{item.label}</span>}
+          </NavLink>
+        ))}
+
+        {isStaff && mode === 'admin' && (
+          <Link
+            to="/staff"
+            className="mt-4 flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-[#38BDF8] hover:bg-[#38BDF8]/10 transition-colors whitespace-nowrap"
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            {!collapsed && <span className="truncate">Staff Portal Home</span>}
+          </Link>
+        )}
+      </nav>
+
+      <div className="p-3 border-t border-white/[0.07]">
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-[#94A3B8] hover:text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <LogOut className="w-4 h-4 shrink-0" />
+          {!collapsed && <span>Sign Out</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex">
+      {/* Desktop sidebar */}
+      <aside
+        className={`hidden lg:block shrink-0 bg-[#080F1B] border-r border-white/[0.07] transition-[width] duration-200 sticky top-0 h-screen no-print ${
+          collapsed ? 'w-[72px]' : 'w-[252px]'
+        }`}
+      >
+        {SidebarContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="w-[260px] bg-[#080F1B] border-r border-white/[0.08] h-full">
+            {SidebarContent}
+          </div>
+          <div
+            className="flex-1 bg-black/60 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+        </div>
+      )}
+
+      {/* Main content area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 h-16 glass-nav px-4 sm:px-8 flex items-center justify-between gap-4 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-lg text-[#CBD5E1] hover:bg-white/5 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#F8FAFC] truncate">
+                {userRecord?.fullName || firebaseUser?.displayName || 'Account'}
+              </p>
+              <p className="text-xs text-[#94A3B8] truncate">
+                {ROLE_LABELS[effectiveRole] || 'Student'}
+                <span aria-hidden="true"> · </span>
+                {userRecord?.accountStatus === 'active' ? 'Active' : userRecord?.accountStatus === 'suspended' ? 'Suspended' : 'Pending Approval'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-5 shrink-0">
+            {mode === 'student' && wallet && (
+              <div className="hidden sm:block text-right">
+                <p className="text-[11px] text-[#94A3B8]">Available Balance</p>
+                <p className="text-sm font-bold text-[#00D98B] tabular-nums font-mono">
+                  {formatMoney(wallet.availableBalance, wallet.currency)}
+                </p>
+              </div>
+            )}
+            <Link
+              to={mode === 'admin' ? '/admin/notifications' : '/dashboard/notifications'}
+              className="p-2 rounded-xl bg-white/[0.04] border border-white/[0.07] text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] transition-colors"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+            </Link>
+          </div>
+        </header>
+
+        {/* Email verification reminder banner */}
+        {firebaseUser && !firebaseUser.emailVerified && (
+          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-200 no-print">
+            <div>
+              Please verify your email address ({firebaseUser.email}) to unlock full account security.
+              {verifyMsg && <span className="ml-2 text-[#F8FAFC]">{verifyMsg}</span>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                className="underline hover:text-white cursor-pointer"
+              >
+                Resend email
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => void refreshAuthProfile()}
+                className="underline hover:text-white cursor-pointer"
+              >
+                I have verified
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Account pending approval notice */}
+        {mode === 'student' && userRecord?.accountStatus === 'pending_approval' && (
+          <div className="bg-[#38BDF8]/10 border-b border-[#38BDF8]/20 px-4 sm:px-8 py-3 text-xs text-[#BAE6FD] no-print">
+            Your student registration is currently pending administrator approval. Some earning actions become available once approved.
+          </div>
+        )}
+
+        {mode === 'student' && userRecord?.accountStatus === 'suspended' && (
+          <div className="bg-rose-500/10 border-b border-rose-500/25 px-4 sm:px-8 py-3 text-xs text-rose-200 no-print">
+            Your account is currently suspended. Contact Support Centre if you believe this is an error.
+          </div>
+        )}
+
+        {/* Policy reacceptance notice for students */}
+        {mode === 'student' && <PolicyReacceptanceBanner />}
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

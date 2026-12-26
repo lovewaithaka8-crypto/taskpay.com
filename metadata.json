@@ -1,0 +1,6 @@
+{
+  "name": "TASKPAY.COM",
+  "description": "Complete approved assignments and digital tasks or watch verified video campaigns to earn rewards with transparent wallet tracking and withdrawals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

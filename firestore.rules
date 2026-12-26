@@ -1,0 +1,1121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Primitives & RBAC Helpers
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTokenId(id) {
+      return id is string && id.size() >= 32 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'sswastasksorg@gmail.com';
+    }
+
+    function staffDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/staffProfiles/$(request.auth.uid));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffProfiles/$(request.auth.uid)).data;
+    }
+
+    function hasStaffRole(allowedRoles) {
+      return isBootstrapSuperAdmin() || (
+        isEmailVerified() &&
+        staffDocExists() &&
+        staffData().active == true &&
+        staffData().role in allowedRoles
+      );
+    }
+
+    function isSuperAdmin() {
+      return hasStaffRole(['super_admin']);
+    }
+
+    function isAdmin() {
+      return hasStaffRole(['super_admin', 'admin']);
+    }
+
+    function isStaff() {
+      return hasStaffRole([
+        'super_admin',
+        'admin',
+        'assignment_manager',
+        'assignment_reviewer',
+        'video_campaign_manager',
+        'video_reviewer',
+        'finance_officer',
+        'support_agent',
+        'verification_officer',
+        'compliance_officer'
+      ]);
+    }
+
+    function hasStaffPerm(perm) {
+      return isSuperAdmin() || (
+        isEmailVerified() &&
+        staffDocExists() &&
+        staffData().active == true &&
+        'permissions' in staffData() &&
+        perm in staffData().permissions
+      );
+    }
+
+    function isAssignmentStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'assignment_manager', 'assignment_reviewer']);
+    }
+
+    function isVideoStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'video_campaign_manager', 'video_reviewer']);
+    }
+
+    function isFinanceStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'finance_officer']);
+    }
+
+    function isSupportStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'support_agent']);
+    }
+
+    function isVerificationStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'verification_officer']);
+    }
+
+    function isComplianceStaff() {
+      return hasStaffRole(['super_admin', 'admin', 'compliance_officer']);
+    }
+
+    function isRewardApprover() {
+      return hasStaffRole(['super_admin', 'admin', 'assignment_reviewer', 'video_reviewer', 'finance_officer']);
+    }
+
+    function canManagePolicies() {
+      return isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_policies'));
+    }
+
+    function canManageStaff() {
+      return isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_staff'));
+    }
+
+    function withinPaymentApprovalLimit(amount) {
+      return isSuperAdmin() || (
+        isEmailVerified() &&
+        staffDocExists() &&
+        staffData().active == true &&
+        (!('paymentApprovalLimit' in staffData()) || staffData().paymentApprovalLimit == 0 || amount <= staffData().paymentApprovalLimit)
+      );
+    }
+
+    function isValidShortString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'accountStatus', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'permissions', 'invitedBy', 'accountStatus', 'emailVerified', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidNonEmptyString(data.email, 200) &&
+        isValidNonEmptyString(data.fullName, 120) &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'country', 80) &&
+        isOptionalString(data, 'photoUrl', 500) &&
+        isOptionalString(data, 'invitedBy', 128) &&
+        isOptionalStringList(data, 'permissions', 40) &&
+        data.role in ['student', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
+        data.accountStatus in ['pending_approval', 'active', 'suspended'] &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStudentProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'accountStatus', 'referralCode', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'country', 'institution', 'bio', 'accountStatus', 'referralCode', 'referredByCode', 'preferredPaymentMethod', 'preferredPaymentAccount', 'savedPayoutMethods', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidNonEmptyString(data.fullName, 120) &&
+        isValidNonEmptyString(data.email, 200) &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'country', 80) &&
+        isOptionalString(data, 'institution', 160) &&
+        isOptionalString(data, 'bio', 500) &&
+        data.accountStatus in ['pending_approval', 'active', 'suspended'] &&
+        isValidNonEmptyString(data.referralCode, 32) &&
+        isOptionalString(data, 'referredByCode', 32) &&
+        isOptionalString(data, 'preferredPaymentMethod', 40) &&
+        isOptionalString(data, 'preferredPaymentAccount', 120) &&
+        (!('savedPayoutMethods' in data) || (data.savedPayoutMethods is list && data.savedPayoutMethods.size() <= 20)) &&
+        isOptionalString(data, 'adminNotes', 1000) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStaffProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'role', 'permissions', 'paymentApprovalLimit', 'active', 'invitedBy', 'invitationId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidNonEmptyString(data.email, 200) &&
+        isValidNonEmptyString(data.fullName, 120) &&
+        isOptionalString(data, 'phone', 40) &&
+        data.role in ['super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
+        isOptionalStringList(data, 'permissions', 40) &&
+        (!('paymentApprovalLimit' in data) || (data.paymentApprovalLimit is number && data.paymentApprovalLimit >= 0 && data.paymentApprovalLimit <= 100000000)) &&
+        data.active is bool &&
+        isOptionalString(data, 'invitedBy', 128) &&
+        isOptionalString(data, 'invitationId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStaffInvitation(data) {
+      return data.keys().hasAll(['email', 'role', 'status', 'invitedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'fullName', 'role', 'permissions', 'paymentApprovalLimit', 'token', 'expiresAt', 'expiresAtMs', 'status', 'invitedBy', 'acceptedBy', 'acceptedAt', 'resentAt', 'createdAt']) &&
+        isValidNonEmptyString(data.email, 200) &&
+        isOptionalString(data, 'fullName', 120) &&
+        data.role in ['super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
+        isOptionalStringList(data, 'permissions', 40) &&
+        (!('paymentApprovalLimit' in data) || (data.paymentApprovalLimit is number && data.paymentApprovalLimit >= 0 && data.paymentApprovalLimit <= 100000000)) &&
+        isOptionalString(data, 'token', 128) &&
+        isOptionalString(data, 'expiresAt', 64) &&
+        (!('expiresAtMs' in data) || data.expiresAtMs is number) &&
+        data.status in ['pending', 'accepted', 'revoked'] &&
+        isValidId(data.invitedBy) &&
+        isOptionalString(data, 'acceptedBy', 128) &&
+        isOptionalString(data, 'acceptedAt', 64) &&
+        isOptionalString(data, 'resentAt', 64) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidAssignment(data) {
+      return data.keys().hasAll(['title', 'description', 'category', 'rewardAmount', 'currency', 'status', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'description', 'requirements', 'category', 'rewardAmount', 'currency', 'deadline', 'maxSubmissions', 'submissionCount', 'attachmentUrl', 'attachmentName', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidNonEmptyString(data.title, 160) &&
+        isValidNonEmptyString(data.description, 4000) &&
+        isOptionalString(data, 'requirements', 2000) &&
+        isValidNonEmptyString(data.category, 80) &&
+        data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 10000000 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        isOptionalString(data, 'deadline', 64) &&
+        (!('maxSubmissions' in data) || (data.maxSubmissions is number && data.maxSubmissions >= 0 && data.maxSubmissions <= 100000)) &&
+        (!('submissionCount' in data) || (data.submissionCount is number && data.submissionCount >= 0)) &&
+        isOptionalString(data, 'attachmentUrl', 1000) &&
+        isOptionalString(data, 'attachmentName', 200) &&
+        data.status in ['draft', 'open', 'paused', 'closed', 'archived'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll(['assignmentId', 'studentId', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['assignmentId', 'studentId', 'status', 'createdAt']) &&
+        isValidId(data.assignmentId) &&
+        isValidId(data.studentId) &&
+        data.status in ['reserved', 'submitted', 'released', 'expired'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll(['assignmentId', 'studentId', 'rewardAmount', 'currency', 'status', 'rewardCredited', 'createdAt']) &&
+        data.keys().hasOnly(['assignmentId', 'assignmentTitle', 'studentId', 'studentName', 'studentEmail', 'notes', 'fileUrl', 'fileName', 'rewardAmount', 'currency', 'status', 'reviewerId', 'reviewerFeedback', 'rewardCredited', 'transactionId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assignmentId) &&
+        isOptionalString(data, 'assignmentTitle', 160) &&
+        isValidId(data.studentId) &&
+        isOptionalString(data, 'studentName', 120) &&
+        isOptionalString(data, 'studentEmail', 200) &&
+        isOptionalString(data, 'notes', 3000) &&
+        isOptionalString(data, 'fileUrl', 1000) &&
+        isOptionalString(data, 'fileName', 200) &&
+        data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 10000000 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.status in ['submitted', 'under_review', 'correction_required', 'approved', 'rejected', 'paid'] &&
+        isOptionalString(data, 'reviewerId', 128) &&
+        isOptionalString(data, 'reviewerFeedback', 1500) &&
+        data.rewardCredited is bool &&
+        isOptionalString(data, 'transactionId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidVideoCampaign(data) {
+      return data.keys().hasAll(['title', 'sourceType', 'videoUrl', 'verificationMode', 'rewardAmount', 'currency', 'requiredWatchSeconds', 'status', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'description', 'sourceType', 'videoUrl', 'verificationMode', 'rewardAmount', 'currency', 'requiredWatchSeconds', 'maxParticipants', 'participantCount', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidNonEmptyString(data.title, 160) &&
+        isOptionalString(data, 'description', 2000) &&
+        data.sourceType in ['direct_video', 'youtube', 'external_link'] &&
+        isValidNonEmptyString(data.videoUrl, 1000) &&
+        data.verificationMode in ['playback_verified', 'timer_assisted', 'manual_review'] &&
+        data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 10000000 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.requiredWatchSeconds is number && data.requiredWatchSeconds >= 5 && data.requiredWatchSeconds <= 14400 &&
+        (!('maxParticipants' in data) || (data.maxParticipants is number && data.maxParticipants >= 0)) &&
+        (!('participantCount' in data) || (data.participantCount is number && data.participantCount >= 0)) &&
+        isOptionalString(data, 'startDate', 64) &&
+        isOptionalString(data, 'endDate', 64) &&
+        data.status in ['draft', 'active', 'paused', 'closed'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidVideoSession(data) {
+      return data.keys().hasAll(['campaignId', 'studentId', 'watchedSeconds', 'requiredWatchSeconds', 'status', 'startedAt']) &&
+        data.keys().hasOnly(['campaignId', 'studentId', 'watchedSeconds', 'requiredWatchSeconds', 'tabBlurCount', 'seekSkipDetected', 'playbackMethod', 'status', 'startedAt', 'lastHeartbeatAt']) &&
+        isValidId(data.campaignId) &&
+        isValidId(data.studentId) &&
+        data.watchedSeconds is number && data.watchedSeconds >= 0 && data.watchedSeconds <= 20000 &&
+        data.requiredWatchSeconds is number && data.requiredWatchSeconds >= 5 && data.requiredWatchSeconds <= 14400 &&
+        (!('tabBlurCount' in data) || (data.tabBlurCount is number && data.tabBlurCount >= 0)) &&
+        (!('seekSkipDetected' in data) || data.seekSkipDetected is bool) &&
+        isOptionalString(data, 'playbackMethod', 40) &&
+        data.status in ['in_progress', 'completed', 'flagged', 'expired'] &&
+        data.startedAt is string && data.startedAt.size() <= 64 &&
+        isOptionalString(data, 'lastHeartbeatAt', 64);
+    }
+
+    function isValidVideoCompletion(data) {
+      return data.keys().hasAll(['campaignId', 'sessionId', 'studentId', 'watchedSeconds', 'requiredWatchSeconds', 'rewardAmount', 'currency', 'status', 'rewardCredited', 'createdAt']) &&
+        data.keys().hasOnly(['campaignId', 'campaignTitle', 'sessionId', 'studentId', 'studentName', 'studentEmail', 'watchedSeconds', 'requiredWatchSeconds', 'verificationMode', 'tabBlurCount', 'seekSkipDetected', 'suspiciousFlag', 'rewardAmount', 'currency', 'status', 'reviewerId', 'reviewerNotes', 'rewardCredited', 'transactionId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.campaignId) &&
+        isOptionalString(data, 'campaignTitle', 160) &&
+        isValidId(data.sessionId) &&
+        isValidId(data.studentId) &&
+        isOptionalString(data, 'studentName', 120) &&
+        isOptionalString(data, 'studentEmail', 200) &&
+        data.watchedSeconds is number && data.watchedSeconds >= 0 &&
+        data.requiredWatchSeconds is number && data.requiredWatchSeconds >= 5 &&
+        isOptionalString(data, 'verificationMode', 40) &&
+        (!('tabBlurCount' in data) || data.tabBlurCount is number) &&
+        (!('seekSkipDetected' in data) || data.seekSkipDetected is bool) &&
+        (!('suspiciousFlag' in data) || data.suspiciousFlag is bool) &&
+        data.rewardAmount is number && data.rewardAmount >= 0 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.status in ['pending_review', 'approved', 'rejected', 'paid'] &&
+        isOptionalString(data, 'reviewerId', 128) &&
+        isOptionalString(data, 'reviewerNotes', 1000) &&
+        data.rewardCredited is bool &&
+        isOptionalString(data, 'transactionId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['studentId', 'currency', 'availableBalance', 'pendingBalance', 'totalEarned', 'totalWithdrawn']) &&
+        data.keys().hasOnly(['studentId', 'currency', 'availableBalance', 'pendingBalance', 'reservedBalance', 'totalEarned', 'totalWithdrawn', 'totalAssignmentEarnings', 'totalVideoEarnings', 'totalReferralEarnings', 'updatedAt']) &&
+        isValidId(data.studentId) &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.availableBalance is number && data.availableBalance >= 0 &&
+        data.pendingBalance is number && data.pendingBalance >= 0 &&
+        (!('reservedBalance' in data) || (data.reservedBalance is number && data.reservedBalance >= 0)) &&
+        data.totalEarned is number && data.totalEarned >= 0 &&
+        data.totalWithdrawn is number && data.totalWithdrawn >= 0 &&
+        (!('totalAssignmentEarnings' in data) || (data.totalAssignmentEarnings is number && data.totalAssignmentEarnings >= 0)) &&
+        (!('totalVideoEarnings' in data) || (data.totalVideoEarnings is number && data.totalVideoEarnings >= 0)) &&
+        (!('totalReferralEarnings' in data) || (data.totalReferralEarnings is number && data.totalReferralEarnings >= 0)) &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['transactionId', 'studentId', 'amount', 'currency', 'type', 'status', 'description', 'reference', 'createdAt']) &&
+        data.keys().hasOnly(['transactionId', 'studentId', 'amount', 'currency', 'originalAmount', 'originalCurrency', 'exchangeRate', 'usdAmount', 'feeAmount', 'conversionFee', 'netAmount', 'provider', 'providerReference', 'auditReference', 'type', 'status', 'description', 'reference', 'actorId', 'createdAt']) &&
+        isValidId(data.transactionId) &&
+        isValidId(data.studentId) &&
+        data.amount is number &&
+        isValidNonEmptyString(data.currency, 10) &&
+        (!('originalAmount' in data) || data.originalAmount is number) &&
+        isOptionalString(data, 'originalCurrency', 10) &&
+        (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate >= 0)) &&
+        (!('usdAmount' in data) || data.usdAmount is number) &&
+        (!('feeAmount' in data) || (data.feeAmount is number && data.feeAmount >= 0)) &&
+        (!('conversionFee' in data) || (data.conversionFee is number && data.conversionFee >= 0)) &&
+        (!('netAmount' in data) || data.netAmount is number) &&
+        isOptionalString(data, 'provider', 40) &&
+        isOptionalString(data, 'providerReference', 128) &&
+        isOptionalString(data, 'auditReference', 128) &&
+        data.type in ['assignment_reward', 'video_reward', 'referral_reward', 'withdrawal', 'withdrawal_reversal', 'payout_failed_release', 'collection_deposit', 'refund', 'conversion_fee', 'admin_adjustment'] &&
+        data.status in ['pending', 'completed', 'reversed', 'failed'] &&
+        isValidNonEmptyString(data.description, 400) &&
+        isValidNonEmptyString(data.reference, 128) &&
+        isOptionalString(data, 'actorId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidWithdrawal(data) {
+      return data.keys().hasAll(['studentId', 'amount', 'fee', 'netAmount', 'currency', 'paymentMethod', 'accountDetails', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['studentId', 'studentName', 'studentEmail', 'amount', 'fee', 'netAmount', 'currency', 'paymentMethod', 'providerId', 'destinationCurrency', 'exchangeRate', 'providerFee', 'conversionFee', 'estimatedDestinationAmount', 'confirmedDestinationAmount', 'accountDetails', 'status', 'paymentReference', 'payoutTransactionId', 'adminNotes', 'rejectionReason', 'failedReason', 'fundsReserved', 'approvedBy', 'approvedAt', 'processedBy', 'paidConfirmedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.studentId) &&
+        isOptionalString(data, 'studentName', 120) &&
+        isOptionalString(data, 'studentEmail', 200) &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
+        data.fee is number && data.fee >= 0 &&
+        data.netAmount is number && data.netAmount >= 0 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.paymentMethod in ['mpesa', 'airtel_money', 'paystack', 'flutterwave', 'paypal', 'equity_bank', 'kcb_bank', 'bank_transfer'] &&
+        isOptionalString(data, 'providerId', 40) &&
+        isOptionalString(data, 'destinationCurrency', 10) &&
+        (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate >= 0)) &&
+        (!('providerFee' in data) || (data.providerFee is number && data.providerFee >= 0)) &&
+        (!('conversionFee' in data) || (data.conversionFee is number && data.conversionFee >= 0)) &&
+        (!('estimatedDestinationAmount' in data) || (data.estimatedDestinationAmount is number && data.estimatedDestinationAmount >= 0)) &&
+        (!('confirmedDestinationAmount' in data) || (data.confirmedDestinationAmount is number && data.confirmedDestinationAmount >= 0)) &&
+        isValidNonEmptyString(data.accountDetails, 200) &&
+        data.status in ['pending', 'under_review', 'approved', 'processing', 'paid', 'failed', 'rejected', 'cancelled'] &&
+        isOptionalString(data, 'paymentReference', 128) &&
+        isOptionalString(data, 'payoutTransactionId', 128) &&
+        isOptionalString(data, 'adminNotes', 600) &&
+        isOptionalString(data, 'rejectionReason', 600) &&
+        isOptionalString(data, 'failedReason', 600) &&
+        (!('fundsReserved' in data) || data.fundsReserved is bool) &&
+        isOptionalString(data, 'approvedBy', 128) &&
+        isOptionalString(data, 'approvedAt', 64) &&
+        isOptionalString(data, 'processedBy', 128) &&
+        isOptionalString(data, 'paidConfirmedAt', 64) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['referrerId', 'referredStudentId', 'referralCode', 'status', 'commissionAmount', 'currency', 'rewardCredited', 'createdAt']) &&
+        data.keys().hasOnly(['referrerId', 'referredStudentId', 'referredStudentName', 'referredStudentEmail', 'referralCode', 'status', 'commissionAmount', 'currency', 'rewardCredited', 'createdAt', 'updatedAt']) &&
+        isValidId(data.referrerId) &&
+        isValidId(data.referredStudentId) &&
+        data.referrerId != data.referredStudentId &&
+        isOptionalString(data, 'referredStudentName', 120) &&
+        isOptionalString(data, 'referredStudentEmail', 200) &&
+        isValidNonEmptyString(data.referralCode, 32) &&
+        data.status in ['pending', 'qualified', 'approved', 'rejected'] &&
+        data.commissionAmount is number && data.commissionAmount >= 0 &&
+        isValidNonEmptyString(data.currency, 10) &&
+        data.rewardCredited is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        isValidNonEmptyString(data.userId, 128) &&
+        isValidNonEmptyString(data.title, 160) &&
+        isValidNonEmptyString(data.message, 1000) &&
+        isValidNonEmptyString(data.category, 40) &&
+        data.read is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['studentId', 'subject', 'category', 'status', 'priority', 'createdAt']) &&
+        data.keys().hasOnly(['studentId', 'studentName', 'studentEmail', 'subject', 'category', 'status', 'priority', 'assignedTo', 'lastMessagePreview', 'createdAt', 'updatedAt']) &&
+        isValidId(data.studentId) &&
+        isOptionalString(data, 'studentName', 120) &&
+        isOptionalString(data, 'studentEmail', 200) &&
+        isValidNonEmptyString(data.subject, 200) &&
+        isValidNonEmptyString(data.category, 60) &&
+        data.status in ['open', 'in_progress', 'resolved', 'closed'] &&
+        data.priority in ['low', 'normal', 'high'] &&
+        isOptionalString(data, 'assignedTo', 128) &&
+        isOptionalString(data, 'lastMessagePreview', 300) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll(['ticketId', 'senderId', 'senderName', 'senderRole', 'body', 'createdAt']) &&
+        data.keys().hasOnly(['ticketId', 'senderId', 'senderName', 'senderRole', 'body', 'createdAt']) &&
+        isValidId(data.ticketId) &&
+        isValidId(data.senderId) &&
+        isValidNonEmptyString(data.senderName, 120) &&
+        isValidNonEmptyString(data.senderRole, 40) &&
+        isValidNonEmptyString(data.body, 3000) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'action', 'targetType', 'createdAt']) &&
+        data.keys().hasOnly(['actorId', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        isValidId(data.actorId) &&
+        isOptionalString(data, 'actorEmail', 200) &&
+        isOptionalString(data, 'actorRole', 40) &&
+        isValidNonEmptyString(data.action, 120) &&
+        isValidNonEmptyString(data.targetType, 60) &&
+        isOptionalString(data, 'targetId', 128) &&
+        isOptionalString(data, 'details', 1000) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPlatformPolicy(data) {
+      return data.keys().hasAll(['policyId', 'title', 'slug', 'category', 'content', 'version', 'status', 'effectiveDate', 'lastUpdated', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['policyId', 'title', 'slug', 'category', 'summary', 'content', 'version', 'status', 'effectiveDate', 'lastUpdated', 'relatedSlugs', 'requiresReacceptance', 'legalReviewNote', 'versionHistory', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidNonEmptyString(data.policyId, 40) &&
+        isValidNonEmptyString(data.title, 200) &&
+        isValidId(data.slug) &&
+        data.category in ['general', 'assignments', 'videos', 'financial', 'referrals', 'security', 'support'] &&
+        isOptionalString(data, 'summary', 600) &&
+        isValidNonEmptyString(data.content, 60000) &&
+        isValidNonEmptyString(data.version, 24) &&
+        data.status in ['draft', 'published', 'archived'] &&
+        isValidNonEmptyString(data.effectiveDate, 64) &&
+        isValidNonEmptyString(data.lastUpdated, 64) &&
+        isOptionalStringList(data, 'relatedSlugs', 20) &&
+        (!('requiresReacceptance' in data) || data.requiresReacceptance is bool) &&
+        isOptionalString(data, 'legalReviewNote', 600) &&
+        (!('versionHistory' in data) || (data.versionHistory is list && data.versionHistory.size() <= 30)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidPolicyAcceptance(data) {
+      return data.keys().hasAll(['userId', 'policyId', 'slug', 'policyTitle', 'version', 'acceptedAt', 'source']) &&
+        data.keys().hasOnly(['userId', 'policyId', 'slug', 'policyTitle', 'version', 'acceptedAt', 'source']) &&
+        isValidId(data.userId) &&
+        isValidNonEmptyString(data.policyId, 40) &&
+        isValidId(data.slug) &&
+        isValidNonEmptyString(data.policyTitle, 200) &&
+        isValidNonEmptyString(data.version, 24) &&
+        data.acceptedAt is string && data.acceptedAt.size() <= 64 &&
+        data.source in ['registration', 'reacceptance', 'google_signup'];
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // users
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isStaff());
+      allow list: if isAdmin() || isStaff();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        (
+          (incoming().role == 'student' && incoming().accountStatus in ['pending_approval', 'active']) ||
+          (isBootstrapSuperAdmin() && incoming().role == 'super_admin' && incoming().accountStatus == 'active')
+        );
+      allow update: if isValidId(userId) && isValidUser(incoming()) && (
+        isSuperAdmin() ||
+        (
+          canManageStaff() &&
+          userId != request.auth.uid &&
+          existing().role != 'super_admin' &&
+          incoming().role != 'super_admin'
+        ) ||
+        (
+          isAdmin() &&
+          existing().role == 'student' &&
+          incoming().role == 'student' &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().accountStatus != 'suspended' ||
+            hasStaffPerm('suspend_accounts')
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'updatedAt'])
+        ) ||
+        (
+          isVerificationStaff() &&
+          existing().role == 'student' &&
+          incoming().role == 'student' &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'updatedAt']) &&
+          (
+            incoming().accountStatus == existing().accountStatus ||
+            (incoming().accountStatus in ['active', 'pending_approval'] && hasStaffPerm('verify_students')) ||
+            (incoming().accountStatus == 'suspended' && hasStaffPerm('suspend_accounts'))
+          )
+        ) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().accountStatus == existing().accountStatus &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'country', 'photoUrl', 'emailVerified', 'updatedAt'])
+        ) ||
+        (
+          isOwner(userId) &&
+          isEmailVerified() &&
+          existsAfter(/databases/$(database)/documents/staffProfiles/$(userId)) &&
+          getAfter(/databases/$(database)/documents/staffProfiles/$(userId)).data.active == true &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().role == getAfter(/databases/$(database)/documents/staffProfiles/$(userId)).data.role &&
+          (!('permissions' in getAfter(/databases/$(database)/documents/staffProfiles/$(userId)).data) ||
+            incoming().permissions == getAfter(/databases/$(database)/documents/staffProfiles/$(userId)).data.permissions) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'invitedBy', 'accountStatus', 'emailVerified', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // studentProfiles
+    match /studentProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidStudentProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().accountStatus in ['pending_approval', 'active'];
+      allow update: if isValidId(userId) && isValidStudentProfile(incoming()) && (
+        isSuperAdmin() ||
+        (
+          isAdmin() &&
+          (
+            incoming().accountStatus != 'suspended' ||
+            hasStaffPerm('suspend_accounts')
+          )
+        ) ||
+        (
+          isVerificationStaff() &&
+          incoming().uid == existing().uid &&
+          incoming().referralCode == existing().referralCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'adminNotes', 'updatedAt']) &&
+          (
+            incoming().accountStatus == existing().accountStatus ||
+            (incoming().accountStatus in ['active', 'pending_approval'] && hasStaffPerm('verify_students')) ||
+            (incoming().accountStatus == 'suspended' && hasStaffPerm('suspend_accounts'))
+          )
+        ) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().accountStatus == existing().accountStatus &&
+          incoming().referralCode == existing().referralCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'country', 'institution', 'bio', 'preferredPaymentMethod', 'preferredPaymentAccount', 'savedPayoutMethods', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // staffProfiles (strictly controlled by Super Admin, delegated staff manager for non-super-admins, bootstrap email, or verified atomic invitation acceptance)
+    match /staffProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || canManageStaff());
+      allow list: if isAdmin() || canManageStaff();
+      allow create: if isValidId(userId) && isValidStaffProfile(incoming()) && (
+        isSuperAdmin() ||
+        (canManageStaff() && incoming().role != 'super_admin') ||
+        (isBootstrapSuperAdmin() && userId == request.auth.uid && incoming().role == 'super_admin') ||
+        (
+          isEmailVerified() &&
+          userId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().active == true &&
+          ('invitationId' in incoming()) &&
+          isValidId(incoming().invitationId) &&
+          exists(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)) &&
+          get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.status == 'pending' &&
+          get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.email == request.auth.token.email &&
+          get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.role == incoming().role &&
+          get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.invitedBy == incoming().invitedBy &&
+          (!('permissions' in get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data) ||
+            incoming().permissions == get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.permissions) &&
+          (!('paymentApprovalLimit' in get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data)
+            ? !('paymentApprovalLimit' in incoming())
+            : ('paymentApprovalLimit' in incoming() && incoming().paymentApprovalLimit == get(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.paymentApprovalLimit)) &&
+          getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.status == 'accepted' &&
+          getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().invitationId)).data.acceptedBy == request.auth.uid
+        )
+      );
+      allow update: if isValidId(userId) && isValidStaffProfile(incoming()) && (
+        isSuperAdmin() ||
+        (
+          canManageStaff() &&
+          userId != request.auth.uid &&
+          existing().role != 'super_admin' &&
+          incoming().role != 'super_admin'
+        ) ||
+        (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().role == existing().role &&
+          incoming().active == existing().active &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // staffInvitations (get allowed for admin, delegated staff manager, email owner, or holder of exact token ID; list admin/manager-only)
+    match /staffInvitations/{invitationId} {
+      allow get: if isValidId(invitationId) && (
+        isAdmin() ||
+        canManageStaff() ||
+        (isSignedIn() && request.auth.token.email == existing().email) ||
+        (isValidTokenId(invitationId) && existing().token == invitationId)
+      );
+      allow list: if isAdmin() || canManageStaff();
+      allow create: if isValidId(invitationId) && isValidStaffInvitation(incoming()) && (
+        isSuperAdmin() ||
+        (canManageStaff() && incoming().role != 'super_admin')
+      ) &&
+        incoming().invitedBy == request.auth.uid &&
+        incoming().status == 'pending';
+      allow update: if isValidId(invitationId) && isValidStaffInvitation(incoming()) && (
+        isSuperAdmin() ||
+        (
+          canManageStaff() &&
+          existing().role != 'super_admin' &&
+          incoming().role != 'super_admin'
+        ) ||
+        (
+          isEmailVerified() &&
+          existing().status == 'pending' &&
+          incoming().status == 'accepted' &&
+          existing().email == request.auth.token.email &&
+          incoming().acceptedBy == request.auth.uid &&
+          (!('token' in existing()) || incoming().token == existing().token) &&
+          (!('expiresAtMs' in existing()) || existing().expiresAtMs > request.time.toMillis()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt'])
+        )
+      );
+      allow delete: if isValidId(invitationId) && isSuperAdmin();
+    }
+
+    // assignments (public can read open assignments only)
+    match /assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && (existing().status == 'open' || isAssignmentStaff() || isComplianceStaff() || (isSignedIn() && existing().status in ['paused', 'closed']));
+      allow list: if resource.data.status == 'open' || isStaff();
+      allow create: if isValidId(assignmentId) && isAssignmentStaff() && isValidAssignment(incoming()) &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(assignmentId) && isValidAssignment(incoming()) && (
+        isAssignmentStaff() ||
+        (isSignedIn() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['submissionCount', 'updatedAt']) &&
+          incoming().submissionCount == (existing().submissionCount + 1))
+      );
+      allow delete: if isValidId(assignmentId) && isAdmin();
+    }
+
+    // assignmentReservations
+    match /assignmentReservations/{reservationId} {
+      allow get: if isValidId(reservationId) && (isOwner(existing().studentId) || isAssignmentStaff());
+      allow list: if isAssignmentStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(reservationId) && isSignedIn() && isValidReservation(incoming()) &&
+        incoming().studentId == request.auth.uid;
+      allow update: if isValidId(reservationId) && isValidReservation(incoming()) && (
+        isAssignmentStaff() ||
+        (isOwner(existing().studentId) && incoming().studentId == existing().studentId &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+      );
+      allow delete: if isValidId(reservationId) && (isOwner(existing().studentId) || isAdmin());
+    }
+
+    // assignmentSubmissions
+    match /assignmentSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isOwner(existing().studentId) || isAssignmentStaff() || isFinanceStaff() || isComplianceStaff());
+      allow list: if isAssignmentStaff() || isFinanceStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(submissionId) && isSignedIn() && isValidSubmission(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'submitted' &&
+        incoming().rewardCredited == false &&
+        exists(/databases/$(database)/documents/assignments/$(incoming().assignmentId));
+      allow update: if isValidId(submissionId) && isValidSubmission(incoming()) && (
+        isAssignmentStaff() || isFinanceStaff() ||
+        (
+          isOwner(existing().studentId) &&
+          existing().status == 'correction_required' &&
+          incoming().studentId == existing().studentId &&
+          incoming().rewardAmount == existing().rewardAmount &&
+          incoming().rewardCredited == false &&
+          incoming().status == 'submitted' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'fileUrl', 'fileName', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    // videoCampaigns
+    match /videoCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && (existing().status == 'active' || isVideoStaff() || isComplianceStaff() || (isSignedIn() && existing().status in ['paused', 'closed']));
+      allow list: if resource.data.status == 'active' || isVideoStaff() || isComplianceStaff() || isAdmin();
+      allow create: if isValidId(campaignId) && isVideoStaff() && isValidVideoCampaign(incoming()) &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(campaignId) && isValidVideoCampaign(incoming()) && (
+        isVideoStaff() ||
+        (isSignedIn() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt']) &&
+          incoming().participantCount == (existing().participantCount + 1))
+      );
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    // videoSessions
+    match /videoSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isOwner(existing().studentId) || isVideoStaff() || isComplianceStaff());
+      allow list: if isVideoStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(sessionId) && isSignedIn() && isValidVideoSession(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'in_progress' &&
+        exists(/databases/$(database)/documents/videoCampaigns/$(incoming().campaignId));
+      allow update: if isValidId(sessionId) && isValidVideoSession(incoming()) && (
+        isVideoStaff() ||
+        (
+          isOwner(existing().studentId) &&
+          existing().status == 'in_progress' &&
+          incoming().studentId == existing().studentId &&
+          incoming().campaignId == existing().campaignId &&
+          incoming().requiredWatchSeconds == existing().requiredWatchSeconds &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['watchedSeconds', 'tabBlurCount', 'seekSkipDetected', 'status', 'lastHeartbeatAt'])
+        )
+      );
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // videoCompletions
+    match /videoCompletions/{completionId} {
+      allow get: if isValidId(completionId) && (isOwner(existing().studentId) || isVideoStaff() || isFinanceStaff() || isComplianceStaff());
+      allow list: if isVideoStaff() || isFinanceStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(completionId) && isSignedIn() && isValidVideoCompletion(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'pending_review' &&
+        incoming().rewardCredited == false &&
+        exists(/databases/$(database)/documents/videoCampaigns/$(incoming().campaignId)) &&
+        exists(/databases/$(database)/documents/videoSessions/$(incoming().sessionId));
+      allow update: if isValidId(completionId) && isValidVideoCompletion(incoming()) &&
+        (isVideoStaff() || isFinanceStaff());
+      allow delete: if isValidId(completionId) && isAdmin();
+    }
+
+    // wallets (student can create initial zero wallet & read own; ONLY finance/reward staff can modify balances)
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isFinanceStaff() || isComplianceStaff() || isAdmin() || isRewardApprover() || hasStaffPerm('view_wallets'));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || hasStaffPerm('view_wallets');
+      allow create: if isValidId(userId) && isValidWallet(incoming()) && (
+        (
+          isOwner(userId) &&
+          incoming().studentId == request.auth.uid &&
+          incoming().availableBalance == 0 &&
+          incoming().pendingBalance == 0 &&
+          incoming().totalEarned == 0 &&
+          incoming().totalWithdrawn == 0
+        ) || isFinanceStaff() || isRewardApprover()
+      );
+      allow update: if isValidId(userId) && isValidWallet(incoming()) && (
+        isFinanceStaff() || isRewardApprover()
+      );
+      allow delete: if false;
+    }
+
+    // walletTransactions (IMMUTABLE ledger — no updates or deletes allowed!)
+    match /walletTransactions/{transactionId} {
+      allow get: if isValidId(transactionId) && (isOwner(existing().studentId) || isFinanceStaff() || isComplianceStaff() || isAdmin() || hasStaffPerm('view_wallets'));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || hasStaffPerm('view_wallets') || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(transactionId) && isValidWalletTransaction(incoming()) &&
+        incoming().transactionId == transactionId &&
+        !exists(/databases/$(database)/documents/walletTransactions/$(transactionId)) &&
+        (isFinanceStaff() || isRewardApprover());
+      allow update, delete: if false;
+    }
+
+    // withdrawals (enforces Finance Officer / delegated payment approval limits and granular permissions)
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isOwner(existing().studentId) || isFinanceStaff() || isComplianceStaff() || isAdmin());
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(withdrawalId) && isSignedIn() && isValidWithdrawal(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.availableBalance >= incoming().amount;
+      allow update: if isValidId(withdrawalId) && isValidWithdrawal(incoming()) && (
+        isSuperAdmin() ||
+        (
+          isFinanceStaff() &&
+          incoming().amount == existing().amount &&
+          incoming().studentId == existing().studentId &&
+          (
+            !(incoming().status in ['approved', 'paid']) ||
+            (
+              withinPaymentApprovalLimit(incoming().amount) &&
+              (
+                (incoming().status == 'approved' && (hasStaffPerm('approve_withdrawals') || hasStaffPerm('manage_withdrawals'))) ||
+                (incoming().status == 'paid' && (hasStaffPerm('confirm_payments') || hasStaffPerm('manage_withdrawals')))
+              )
+            )
+          )
+        ) ||
+        (
+          isOwner(existing().studentId) &&
+          existing().status == 'pending' &&
+          incoming().status == 'cancelled' &&
+          incoming().amount == existing().amount &&
+          incoming().studentId == existing().studentId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // referralCodes
+    match /referralCodes/{code} {
+      allow get: if isValidId(code);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(code) && isSignedIn() &&
+        incoming().keys().hasAll(['code', 'ownerId', 'createdAt']) &&
+        incoming().keys().hasOnly(['code', 'ownerId', 'createdAt']) &&
+        incoming().code == code &&
+        incoming().ownerId == request.auth.uid &&
+        !exists(/databases/$(database)/documents/referralCodes/$(code));
+      allow update, delete: if isAdmin();
+    }
+
+    // referrals
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && (isOwner(existing().referrerId) || isOwner(existing().referredStudentId) || isAdmin() || isFinanceStaff() || isComplianceStaff());
+      allow list: if isAdmin() || isFinanceStaff() || isComplianceStaff() || (isSignedIn() && resource.data.referrerId == request.auth.uid);
+      allow create: if isValidId(referralId) && isSignedIn() && isValidReferral(incoming()) &&
+        incoming().referredStudentId == request.auth.uid &&
+        incoming().referrerId != request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().rewardCredited == false;
+      allow update: if isValidId(referralId) && isValidReferral(incoming()) && (isAdmin() || isFinanceStaff());
+      allow delete: if isAdmin();
+    }
+
+    // notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || existing().userId == 'all' || isStaff());
+      allow list: if isStaff() || (isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.userId == 'all'));
+      allow create: if isValidId(notificationId) && isSignedIn() && isValidNotification(incoming()) && (
+        isStaff() || incoming().userId == request.auth.uid
+      );
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) && (
+        isStaff() ||
+        (isSignedIn() && existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+      );
+      allow delete: if isValidId(notificationId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    // supportTickets
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isOwner(existing().studentId) || isSupportStaff() || isComplianceStaff());
+      allow list: if isSupportStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isValidId(ticketId) && isSignedIn() && isValidSupportTicket(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().status == 'open';
+      allow update: if isValidId(ticketId) && isValidSupportTicket(incoming()) && (
+        isSupportStaff() ||
+        (isOwner(existing().studentId) && incoming().studentId == existing().studentId &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'updatedAt']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // supportMessages
+    match /supportMessages/{messageId} {
+      allow get: if isValidId(messageId) && (isSupportStaff() || (isSignedIn() &&
+        get(/databases/$(database)/documents/supportTickets/$(existing().ticketId)).data.studentId == request.auth.uid));
+      allow list: if isSupportStaff() || (isSignedIn() && resource.data.senderId == request.auth.uid) || (
+        isSignedIn() && exists(/databases/$(database)/documents/supportTickets/$(resource.data.ticketId)) &&
+        get(/databases/$(database)/documents/supportTickets/$(resource.data.ticketId)).data.studentId == request.auth.uid
+      );
+      allow create: if isValidId(messageId) && isSignedIn() && isValidSupportMessage(incoming()) &&
+        incoming().senderId == request.auth.uid &&
+        exists(/databases/$(database)/documents/supportTickets/$(incoming().ticketId)) && (
+          isSupportStaff() ||
+          get(/databases/$(database)/documents/supportTickets/$(incoming().ticketId)).data.studentId == request.auth.uid
+        );
+      allow update, delete: if false;
+    }
+
+    // platformSettings (public doc readable by all; legal doc readable by all; writes strictly Super Admin or delegated Admin)
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId in ['public', 'legal'] || isStaff());
+      allow list: if isStaff();
+      allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
+      allow delete: if false;
+    }
+
+    // auditLogs (IMMUTABLE permanent record; admins, compliance officers, and view_audit_logs holders read all; staff read their own activity)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || isComplianceStaff() || hasStaffPerm('view_audit_logs') || (isStaff() && existing().actorId == request.auth.uid));
+      allow list: if isAdmin() || isComplianceStaff() || hasStaffPerm('view_audit_logs') || (isStaff() && resource.data.actorId == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
+        incoming().actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // testimonials (public can read approved testimonials only)
+    match /testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId) && (existing().approved == true || isAdmin());
+      allow list: if resource.data.approved == true || isAdmin();
+      allow create: if isValidId(testimonialId) && isSignedIn() &&
+        incoming().keys().hasAll(['authorName', 'quote', 'approved', 'createdAt']) &&
+        incoming().keys().hasOnly(['studentId', 'authorName', 'institution', 'quote', 'approved', 'createdAt']) &&
+        isValidNonEmptyString(incoming().authorName, 120) &&
+        isValidNonEmptyString(incoming().quote, 600) &&
+        isOptionalString(incoming(), 'institution', 160) &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+        (isAdmin() || (incoming().approved == false && incoming().studentId == request.auth.uid));
+      allow update, delete: if isValidId(testimonialId) && isAdmin();
+    }
+
+    // contactMessages (public can submit inquiries; support/admin/compliance can read)
+    match /contactMessages/{messageId} {
+      allow get, list: if isSupportStaff() || isComplianceStaff();
+      allow create: if isValidId(messageId) &&
+        incoming().keys().hasAll(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        isValidNonEmptyString(incoming().name, 120) &&
+        isValidNonEmptyString(incoming().email, 200) &&
+        isValidNonEmptyString(incoming().subject, 200) &&
+        isValidNonEmptyString(incoming().message, 2500) &&
+        incoming().status == 'new' &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64;
+      allow update: if isValidId(messageId) && isSupportStaff();
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // platformPolicies (public reads published policies only; policy managers and compliance read all; writes strictly canManagePolicies)
+    match /platformPolicies/{policySlug} {
+      allow get: if isValidId(policySlug) && (existing().status == 'published' || canManagePolicies() || isComplianceStaff() || isAdmin());
+      allow list: if resource.data.status == 'published' || canManagePolicies() || isComplianceStaff() || isAdmin();
+      allow create, update: if isValidId(policySlug) && canManagePolicies() && isValidPlatformPolicy(incoming()) &&
+        incoming().slug == policySlug &&
+        incoming().updatedBy == request.auth.uid;
+      allow delete: if isValidId(policySlug) && isSuperAdmin();
+    }
+
+    // policyAcceptances (immutable proof of explicit user acceptance)
+    match /policyAcceptances/{acceptanceId} {
+      allow get: if isValidId(acceptanceId) && (isOwner(existing().userId) || isAdmin() || isComplianceStaff());
+      allow list: if isAdmin() || isComplianceStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(acceptanceId) && isSignedIn() && isValidPolicyAcceptance(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // USD Multi-Gateway Payment & Finance Collections
+    // ------------------------------------------------------------------
+
+    // paymentGateways (public metadata ONLY — NO secrets ever stored here)
+    match /paymentGateways/{gatewayId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(gatewayId) && isSuperAdmin();
+      allow delete: if isValidId(gatewayId) && isSuperAdmin();
+    }
+
+    // currencySettings (base accounting currency USD, limits, thresholds)
+    match /currencySettings/{settingId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(settingId) && isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // exchangeRates (active rates readable by signed-in users for transparent FX preview)
+    match /exchangeRates/{rateId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(rateId) && (isSuperAdmin() || isFinanceStaff());
+      allow delete: if isValidId(rateId) && isSuperAdmin();
+    }
+
+    // paymentCollections (incoming payments; never credited without verified reference)
+    match /paymentCollections/{collectionId} {
+      allow get: if isValidId(collectionId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().payerId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.payerId == request.auth.uid);
+      allow create: if isValidId(collectionId) && (isFinanceStaff() || isSuperAdmin());
+      allow update: if isValidId(collectionId) && (isFinanceStaff() || isSuperAdmin());
+      allow delete: if false;
+    }
+
+    // paymentTransactions (immutable unified payment ledger records)
+    match /paymentTransactions/{txId} {
+      allow get: if isValidId(txId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(txId) && (isFinanceStaff() || isSuperAdmin());
+      allow update, delete: if false;
+    }
+
+    // payoutTransactions (separate payout execution record linked to withdrawals)
+    match /payoutTransactions/{payoutId} {
+      allow get: if isValidId(payoutId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().studentId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create, update: if isValidId(payoutId) && (isFinanceStaff() || isSuperAdmin());
+      allow delete: if false;
+    }
+
+    // paymentWebhooks (server-only verified events; read-only for finance/compliance/admin)
+    match /paymentWebhooks/{eventId} {
+      allow get, list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow write: if false;
+    }
+
+    // gatewayBalances (verified API or statement balances; never fabricated)
+    match /gatewayBalances/{balanceId} {
+      allow get, list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow create, update: if isValidId(balanceId) && (isSuperAdmin() || isFinanceStaff());
+      allow delete: if isValidId(balanceId) && isSuperAdmin();
+    }
+
+    // gatewayReconciliation (provider vs USD ledger reconciliation)
+    match /gatewayReconciliation/{recId} {
+      allow get, list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow create, update: if isValidId(recId) && (isSuperAdmin() || isFinanceStaff());
+      allow delete: if false;
+    }
+
+    // paymentRefunds (refund workflow records)
+    match /paymentRefunds/{refundId} {
+      allow get, list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow create, update: if isValidId(refundId) && (isSuperAdmin() || isFinanceStaff());
+      allow delete: if false;
+    }
+
+    // financialAuditLogs (IMMUTABLE permanent financial trail)
+    match /financialAuditLogs/{logId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || isFinanceStaff() || hasStaffPerm('view_audit_logs');
+      allow create: if isValidId(logId) && isStaff() && incoming().actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

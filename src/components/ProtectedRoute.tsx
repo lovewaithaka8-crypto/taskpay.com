@@ -1,0 +1,135 @@
+import React from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { PermissionKey } from '../lib/permissions';
+import { UserRole } from '../lib/types';
+import { primaryBtnClass, secondaryBtnClass } from './UIPrimitives';
+
+export function ProtectedRoute({
+  children,
+  requireStaff = false,
+  allowedRoles,
+  requiredPermission,
+  loginPath,
+}: {
+  children: React.ReactNode;
+  requireStaff?: boolean;
+  allowedRoles?: UserRole[];
+  requiredPermission?: PermissionKey;
+  loginPath?: string;
+}) {
+  const {
+    authReady,
+    firebaseUser,
+    userRecord,
+    isStaff,
+    isRevokedStaff,
+    effectiveRole,
+    hasPermission,
+    logout,
+  } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const resolvedLoginPath = loginPath || (requireStaff ? '/staff/login' : '/login');
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#050A12] flex items-center justify-center">
+        <div className="text-sm text-[#94A3B8]">Checking session...</div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser) {
+    return (
+      <Navigate
+        to={resolvedLoginPath}
+        state={{ from: `${location.pathname}${location.search}` }}
+        replace
+      />
+    );
+  }
+
+  const handleSignOut = async () => {
+    await logout();
+    navigate(requireStaff ? '/staff/login' : '/', { replace: true });
+  };
+
+  // Deny suspended accounts from every protected workspace
+  if (userRecord?.accountStatus === 'suspended') {
+    return (
+      <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#0D1726] border border-white/10 rounded-2xl p-8 text-center">
+          <h1 className="text-xl font-bold mb-2">Account Suspended</h1>
+          <p className="text-sm text-[#94A3B8] mb-6 leading-relaxed">
+            Your TASKPAY.COM account is currently suspended. Contact platform support if you believe this is an error.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link to="/contact" className={secondaryBtnClass}>
+              Contact Support
+            </Link>
+            <button type="button" onClick={() => void handleSignOut()} className={primaryBtnClass}>
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Deny revoked staff accounts from admin workspaces
+  if (requireStaff && isRevokedStaff) {
+    return (
+      <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#0D1726] border border-white/10 rounded-2xl p-8 text-center">
+          <h1 className="text-xl font-bold mb-2">Staff Access Revoked</h1>
+          <p className="text-sm text-[#94A3B8] mb-6 leading-relaxed">
+            Your staff access has been revoked by the Super Admin. You can no longer access administrative workspaces.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link to="/" className={secondaryBtnClass}>
+              Back to Home
+            </Link>
+            <button type="button" onClick={() => void handleSignOut()} className={primaryBtnClass}>
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (requireStaff && !isStaff) {
+    return (
+      <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#0D1726] border border-white/10 rounded-2xl p-8 text-center">
+          <h1 className="text-xl font-bold mb-2">Access Restricted</h1>
+          <p className="text-sm text-[#94A3B8] mb-6 leading-relaxed">
+            This portal requires an active, email-verified staff or administrator role assigned by the Super Admin.
+          </p>
+          <Link to="/dashboard" className={primaryBtnClass}>
+            Return to Student Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const roleAllowed = !allowedRoles || allowedRoles.includes(effectiveRole);
+  const permAllowed = !requiredPermission || hasPermission(requiredPermission);
+
+  if (!roleAllowed || !permAllowed) {
+    return (
+      <div className="bg-[#0D1726] border border-white/10 rounded-2xl p-8 text-center max-w-lg mx-auto my-12">
+        <h2 className="text-lg font-bold text-[#F8FAFC] mb-2">Module Not Authorized</h2>
+        <p className="text-sm text-[#94A3B8] leading-relaxed">
+          Your assigned role and permissions do not allow access to this workspace module.
+        </p>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+

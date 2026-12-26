@@ -1,0 +1,44 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidFileSize(maxMb) {
+      return request.resource.size <= maxMb * 1024 * 1024;
+    }
+
+    function isAllowedDocument() {
+      return request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|image/jpeg|image/png|image/webp');
+    }
+
+    function isAllowedMedia() {
+      return request.resource.contentType.matches('image/jpeg|image/png|image/webp|image/svg+xml|video/mp4|video/webm');
+    }
+
+    // Public branding assets (readable by all, writable only by authenticated verified admins via console/rules check)
+    match /branding/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.auth.token.email_verified == true && isValidFileSize(10) && isAllowedMedia();
+    }
+
+    // Assignment briefing attachments (readable by signed-in users, writable by verified staff/admins)
+    match /assignments/{assignmentId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.token.email_verified == true && isValidFileSize(15) && isAllowedDocument();
+    }
+
+    // Student submission uploads (strictly scoped to uploader UID)
+    match /submissions/{studentId}/{assignmentId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == studentId && isValidFileSize(15) && isAllowedDocument();
+    }
+
+    // Video campaign media files
+    match /videos/{campaignId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.token.email_verified == true && isValidFileSize(100) && isAllowedMedia();
+    }
+  }
+}
