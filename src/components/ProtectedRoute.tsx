@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { doc, getDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { db } from '../lib/firebase';
 import { PermissionKey } from '../lib/permissions';
 import { UserRole } from '../lib/types';
 import { primaryBtnClass, secondaryBtnClass } from './UIPrimitives';
@@ -8,12 +10,14 @@ import { primaryBtnClass, secondaryBtnClass } from './UIPrimitives';
 export function ProtectedRoute({
   children,
   requireStaff = false,
+  requireActivated = false,
   allowedRoles,
   requiredPermission,
   loginPath,
 }: {
   children: React.ReactNode;
   requireStaff?: boolean;
+  requireActivated?: boolean;
   allowedRoles?: UserRole[];
   requiredPermission?: PermissionKey;
   loginPath?: string;
@@ -30,6 +34,35 @@ export function ProtectedRoute({
   } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const [activationCheckDone, setActivationCheckDone] = useState(!requireActivated);
+  const [activationRequired, setActivationRequired] = useState(true);
+
+  useEffect(() => {
+    if (!requireActivated || !authReady || !firebaseUser || isStaff) {
+      setActivationCheckDone(true);
+      return;
+    }
+    let active = true;
+    getDoc(doc(db, 'platformSettings', 'payments'))
+      .then((snap) => {
+        if (!active) return;
+        if (snap.exists() && typeof snap.data()?.['activationRequired'] === 'boolean') {
+          setActivationRequired(Boolean(snap.data()?.['activationRequired']));
+        } else {
+          setActivationRequired(true);
+        }
+        setActivationCheckDone(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setActivationRequired(true);
+        setActivationCheckDone(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requireActivated, authReady, firebaseUser, isStaff]);
 
   const resolvedLoginPath = loginPath || (requireStaff ? '/staff/login' : '/login');
 
@@ -118,6 +151,19 @@ export function ProtectedRoute({
 
   const roleAllowed = !allowedRoles || allowedRoles.includes(effectiveRole);
   const permAllowed = !requiredPermission || hasPermission(requiredPermission);
+
+  if (requireActivated && !isStaff) {
+    if (!activationCheckDone) {
+      return (
+        <div className="min-h-screen bg-[#050A12] flex items-center justify-center">
+          <div className="text-sm text-[#94A3B8]">Checking workplace activation...</div>
+        </div>
+      );
+    }
+    if (activationRequired && userRecord?.workplaceActivated !== true) {
+      return <Navigate to="/activate-workplace" replace />;
+    }
+  }
 
   if (!roleAllowed || !permAllowed) {
     return (

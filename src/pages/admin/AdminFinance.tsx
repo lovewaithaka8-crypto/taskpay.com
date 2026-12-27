@@ -206,6 +206,12 @@ export function AdminFinance() {
         subtitle="Primary accounting currency: USD ($). Manage 7 payment gateways, collections, FX rates, USD wallets, payouts, reconciliation, refunds, and financial audit logs."
         action={
           <div className="flex flex-wrap gap-2 no-print">
+            <Link
+              to="/admin/paystack"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] hover:bg-[#38BDF8]/25"
+            >
+              Paystack Payments
+            </Link>
             <button
               type="button"
               onClick={() => window.print()}

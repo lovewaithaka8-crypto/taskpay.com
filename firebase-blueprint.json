@@ -442,6 +442,104 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "ActivationPayment": {
+      "title": "ActivationPayment",
+      "description": "Server-authoritative one-time KSh 50 workplace activation payment processed via Paystack.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 100 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "amountKes": { "type": "number" },
+        "amountSubunit": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["pending", "success", "failed", "cancelled", "failed_verification"] },
+        "verifiedServerSide": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "userId", "phone", "amountKes", "currency", "status", "verifiedServerSide", "createdAt"]
+    },
+    "PaystackTransaction": {
+      "title": "PaystackTransaction",
+      "description": "Unified server-authoritative Paystack transaction log.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 100 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["workplace_activation", "withdrawal_request"] },
+        "amountKes": { "type": "number" },
+        "chargeKes": { "type": "number" },
+        "netKes": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "userId", "type", "amountKes", "currency", "status", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Server-validated Paystack KES withdrawal request applying the 25% withdrawal charge.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 100 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "payoutChannel": { "type": "string", "enum": ["mpesa", "bank"] },
+        "destinationAccount": { "type": "string", "maxLength": 120 },
+        "requestedAmountKes": { "type": "number" },
+        "chargePercent": { "type": "number" },
+        "chargeAmountKes": { "type": "number" },
+        "payableAmountKes": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_approval", "approved", "processing", "paid", "rejected", "failed", "reversed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "userId", "payoutChannel", "requestedAmountKes", "chargeAmountKes", "payableAmountKes", "status", "createdAt"]
+    },
+    "WalletLedgerEntry": {
+      "title": "WalletLedgerEntry",
+      "description": "Immutable server-written KES wallet ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "reference": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string" },
+        "direction": { "type": "string" },
+        "amountKes": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reference", "type", "amountKes", "currency", "status", "createdAt"]
+    },
+    "PaymentWebhookEvent": {
+      "title": "PaymentWebhookEvent",
+      "description": "Verified Paystack webhook delivery record and idempotency key.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string" },
+        "reference": { "type": "string" },
+        "signatureVerified": { "type": "boolean" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "signatureVerified", "status", "createdAt"]
+    },
+    "PaymentAuditLog": {
+      "title": "PaymentAuditLog",
+      "description": "Immutable server-written audit log for Paystack activations, withdrawals, and webhooks.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "action": { "type": "string" },
+        "reference": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "amountKes": { "type": "number" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetType", "targetId", "details", "createdAt"]
     }
   },
   "firestore": {
@@ -466,6 +564,13 @@
     "/staffInvitations/{invitationId}": { "schema": { "$ref": "#/entities/StaffInvitation" }, "description": "Pending staff invitations" },
     "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs" },
     "/testimonials/{testimonialId}": { "schema": { "$ref": "#/entities/Testimonial" }, "description": "Real approved student testimonials" },
-    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Public contact inquiries" }
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Public contact inquiries" },
+    "/activationPayments/{reference}": { "schema": { "$ref": "#/entities/ActivationPayment" }, "description": "Server-authoritative KSh 50 workplace activation payments" },
+    "/transactions/{reference}": { "schema": { "$ref": "#/entities/PaystackTransaction" }, "description": "Unified server-authoritative Paystack transactions" },
+    "/withdrawalRequests/{reference}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Paystack KES withdrawal requests with 25% charge" },
+    "/walletLedger/{entryId}": { "schema": { "$ref": "#/entities/WalletLedgerEntry" }, "description": "Immutable server-written KES ledger entries" },
+    "/paymentWebhookEvents/{eventId}": { "schema": { "$ref": "#/entities/PaymentWebhookEvent" }, "description": "Verified Paystack webhook events and idempotency records" },
+    "/paymentAuditLogs/{logId}": { "schema": { "$ref": "#/entities/PaymentAuditLog" }, "description": "Immutable Paystack payment audit trail" }
   }
 }
+

@@ -23,6 +23,13 @@ import {
 import { makeId } from '../../lib/validators';
 import { createNotification } from '../../lib/firestoreService';
 import {
+  DEFAULT_PAYSTACK_CONFIG,
+  fetchPaystackStatus,
+  previewWithdrawalKes,
+  requestPaystackWithdrawal,
+} from '../../lib/paystackClient';
+import { PaystackPaymentConfig, PaystackWithdrawalRequest } from '../../lib/types';
+import {
   EmptyState,
   LoadingRows,
   PageHeader,
@@ -78,6 +85,59 @@ export function StudentWithdrawals() {
   const [saveMethod, setSaveMethod] = useState(false);
   const [methodLabel, setMethodLabel] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [psConfig, setPsConfig] = useState<PaystackPaymentConfig>(DEFAULT_PAYSTACK_CONFIG);
+  const [psRequests, setPsRequests] = useState<PaystackWithdrawalRequest[]>([]);
+  const [psAmount, setPsAmount] = useState('1000');
+  const [psChannel, setPsChannel] = useState<'mpesa' | 'bank'>('mpesa');
+  const [psAccountName, setPsAccountName] = useState(userRecord?.fullName || '');
+  const [psAccountNumber, setPsAccountNumber] = useState(userRecord?.phone || '');
+  const [psBankCode, setPsBankCode] = useState('');
+  const [psBusy, setPsBusy] = useState(false);
+
+  useEffect(() => {
+    fetchPaystackStatus().then((r) => setPsConfig(r.config)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseUser?.uid) return;
+    return onSnapshot(
+      query(collection(db, 'withdrawalRequests'), where('userId', '==', firebaseUser.uid), limit(50)),
+      (snap) => {
+        setPsRequests(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<PaystackWithdrawalRequest, 'id'>) }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        );
+      },
+      () => {}
+    );
+  }, [firebaseUser?.uid]);
+
+  const psPreview = previewWithdrawalKes(Number(psAmount) || 0, psConfig.withdrawalChargePercent);
+
+  const handlePsWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPsBusy(true);
+    try {
+      const res = await requestPaystackWithdrawal({
+        amountKes: Number(psAmount),
+        payoutChannel: psChannel,
+        accountName: psAccountName.trim() || userRecord?.fullName || '',
+        accountNumber: psAccountNumber.trim(),
+        bankCode: psChannel === 'bank' ? psBankCode.trim() : undefined,
+      });
+      pushToast(
+        `Submitted ${res.reference}: KSh ${res.requestedAmount} requested, KSh ${res.chargeAmount} charge (${res.chargePercent}%), KSh ${res.payableAmount} payable.`,
+        'success'
+      );
+      setPsAmount('');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to submit Paystack withdrawal request.', 'error');
+    } finally {
+      setPsBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!firebaseUser?.uid) return;
@@ -347,10 +407,147 @@ export function StudentWithdrawals() {
         <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 px-5 py-3.5 text-xs text-amber-100 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <span>
-            Your legacy wallet ledger currency is <strong>{walletCurrency}</strong>. New withdrawals use <strong>USD ($)</strong> as the platform accounting currency. Contact Finance Support if you need a verified legacy balance conversion.
+            Your legacy wallet ledger currency is <strong>{walletCurrency}</strong>. New multi-gateway withdrawals use <strong>USD ($)</strong>; KES Paystack payouts are available below.
           </span>
         </div>
       )}
+
+      {/* Paystack KES Withdrawal (25% Transaction Charge) */}
+      <div className="bg-[#0D1726] border border-[#00D98B]/20 rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[#F8FAFC]">Paystack Withdrawal (KES)</h2>
+            <p className="text-xs text-[#94A3B8]">
+              A {psConfig.withdrawalChargePercent}% withdrawal transaction charge is deducted from the requested amount. Super Admin approval is required before disbursement.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-[#00D98B] bg-[#00D98B]/10 border border-[#00D98B]/25 rounded-lg px-3 py-1 self-start sm:self-auto">
+            {psConfig.withdrawalChargePercent}% Charge
+          </span>
+        </div>
+
+        <form onSubmit={handlePsWithdrawal} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className={labelClass}>Withdrawal Amount (KES)</label>
+              <input
+                type="number"
+                min={psConfig.minWithdrawalKes}
+                max={psConfig.maxWithdrawalKes}
+                step="1"
+                value={psAmount}
+                onChange={(e) => setPsAmount(e.target.value)}
+                placeholder="e.g. 1000"
+                className={`${inputClass} font-mono tabular-nums`}
+                required
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Payout Channel</label>
+              <select
+                value={psChannel}
+                onChange={(e) => setPsChannel(e.target.value as 'mpesa' | 'bank')}
+                className={inputClass}
+              >
+                <option value="mpesa">M-Pesa (Kenya)</option>
+                <option value="bank">Bank Account (Kenya)</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>
+                {psChannel === 'mpesa' ? 'M-Pesa Phone Number' : 'Bank Account Number'}
+              </label>
+              <input
+                value={psAccountNumber}
+                onChange={(e) => setPsAccountNumber(e.target.value)}
+                placeholder={psChannel === 'mpesa' ? '0712345678 or +254712345678' : 'Account Number'}
+                className={`${inputClass} font-mono`}
+                required
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Account Holder Name</label>
+              <input
+                value={psAccountName}
+                onChange={(e) => setPsAccountName(e.target.value)}
+                placeholder="Registered full name"
+                className={inputClass}
+                required
+              />
+            </div>
+            {psChannel === 'bank' && (
+              <div className="sm:col-span-2">
+                <label className={labelClass}>Paystack Kenya Bank Code</label>
+                <input
+                  value={psBankCode}
+                  onChange={(e) => setPsBankCode(e.target.value)}
+                  placeholder="Enter bank code (e.g. 011 for Equity Bank)"
+                  className={`${inputClass} font-mono`}
+                  required
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 rounded-xl bg-[#080F1B] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
+            <div className="space-y-2 text-xs">
+              <p className="font-semibold text-[#F8FAFC]">Payout Charge Breakdown</p>
+              <div className="flex justify-between text-[#94A3B8]">
+                <span>Requested Amount</span>
+                <span className="font-mono tabular-nums text-[#F8FAFC]">
+                  KSh {psPreview.requestedAmountKes.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[#94A3B8]">
+                <span>Withdrawal Charge ({psPreview.chargePercent}%)</span>
+                <span className="font-mono tabular-nums text-amber-300">
+                  -KSh {psPreview.chargeAmountKes.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-white/[0.07] text-sm font-bold">
+                <span className="text-[#CBD5E1]">Final Payable Amount</span>
+                <span className="font-mono tabular-nums text-[#00D98B]">
+                  KSh {psPreview.payableAmountKes.toFixed(2)}
+                </span>
+              </div>
+            </div>
+            <button type="submit" disabled={psBusy} className={`${primaryBtnClass} w-full`}>
+              {psBusy ? 'Submitting...' : 'Request KES Withdrawal'}
+            </button>
+          </div>
+        </form>
+
+        {psRequests.length > 0 && (
+          <div className="pt-4 border-t border-white/[0.07] overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-[#64748B] border-b border-white/[0.06]">
+                  <th className="py-2 pr-3 font-medium">Reference</th>
+                  <th className="py-2 pr-3 font-medium">Channel</th>
+                  <th className="py-2 pr-3 font-medium">Requested</th>
+                  <th className="py-2 pr-3 font-medium">Charge</th>
+                  <th className="py-2 pr-3 font-medium">Payable</th>
+                  <th className="py-2 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {psRequests.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-2.5 pr-3 font-mono text-[#F8FAFC]">{r.reference}</td>
+                    <td className="py-2.5 pr-3 text-[#CBD5E1] font-mono">
+                      {r.payoutChannel.toUpperCase()} · {r.destinationAccount}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums">KSh {r.requestedAmountKes.toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-amber-300">-KSh {r.chargeAmountKes.toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-[#00D98B]">KSh {r.payableAmountKes.toFixed(2)}</td>
+                    <td className="py-2.5"><StatusText status={r.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 space-y-5">

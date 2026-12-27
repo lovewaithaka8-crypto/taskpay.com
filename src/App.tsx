@@ -49,6 +49,8 @@ import { StudentNotifications } from './pages/student/StudentNotifications';
 import { StudentSupport } from './pages/student/StudentSupport';
 import { StudentProfile } from './pages/student/StudentProfile';
 import { StudentSettings } from './pages/student/StudentSettings';
+import { ActivateWorkplacePage } from './pages/student/ActivateWorkplacePage';
+import { PaymentSuccessPage } from './pages/student/PaymentSuccessPage';
 
 // Admin pages
 import { AdminOverview } from './pages/admin/AdminOverview';
@@ -69,6 +71,7 @@ import { AdminPolicies } from './pages/admin/AdminPolicies';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminAuditLogs } from './pages/admin/AdminAuditLogs';
 import { AdminGmail } from './pages/admin/AdminGmail';
+import { AdminPaystack } from './pages/admin/AdminPaystack';
 
 export default function App() {
   return (
@@ -113,6 +116,17 @@ export default function App() {
               {/* Standalone Staff Portal Entry & Invitation Onboarding (no public nav/footer) */}
               <Route path="/staff/login" element={<StaffLoginPage />} />
               <Route path="/staff-invitation/:token" element={<StaffInvitationPage />} />
+
+              {/* Workplace Activation & Server-Verified Paystack Callback */}
+              <Route
+                path="/activate-workplace"
+                element={
+                  <ProtectedRoute>
+                    <ActivateWorkplacePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/payment-success" element={<PaymentSuccessPage />} />
 
               {/* Dedicated Staff Workplace Portal */}
               <Route
@@ -205,6 +219,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="paystack"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_finance">
+                      <AdminPaystack />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="wallets"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_wallets">
@@ -283,7 +305,7 @@ export default function App() {
               <Route
                 path="/dashboard"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireActivated>
                     <DashboardLayout mode="student" />
                   </ProtectedRoute>
                 }
@@ -365,6 +387,14 @@ export default function App() {
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_finance">
                       <AdminFinance />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="paystack"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_finance">
+                      <AdminPaystack />
                     </ProtectedRoute>
                   }
                 />

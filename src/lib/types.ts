@@ -97,6 +97,10 @@ export interface UserRecord {
   accountStatus: AccountStatus;
   emailVerified?: boolean;
   photoUrl?: string;
+  workplaceActivated?: boolean;
+  workplaceActivatedAt?: string;
+  activationPaymentRef?: string;
+  activationPhone?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -127,6 +131,10 @@ export interface StudentProfile {
   preferredPaymentAccount?: string;
   savedPayoutMethods?: SavedPayoutMethod[];
   adminNotes?: string;
+  workplaceActivated?: boolean;
+  workplaceActivatedAt?: string;
+  activationPaymentRef?: string;
+  activationPhone?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -714,6 +722,144 @@ export interface FinancialAuditLog {
   originalCurrency?: string;
   reference?: string;
   details?: string;
+  createdAt: string;
+}
+
+export interface PaystackPaymentConfig {
+  activationFeeKes: number;
+  withdrawalChargePercent: number;
+  activationRequired: boolean;
+  paystackTransfersApproved: boolean;
+  minWithdrawalKes: number;
+  maxWithdrawalKes: number;
+  currency: 'KES';
+  updatedAt?: string | null;
+  updatedBy?: string;
+}
+
+export interface PaystackIntegrationStatus {
+  paystackSecretConfigured: boolean;
+  paystackPublicConfigured: boolean;
+  paystackWebhookSecretConfigured: boolean;
+  paystackTransfersEnabledEnv: boolean;
+  firebaseProjectIdConfigured: boolean;
+  firebaseAdminFirestoreConfigured: boolean;
+  appBaseUrlConfigured: boolean;
+  appBaseUrl: string;
+  missingEnvVars: string[];
+  readyForLiveCollections: boolean;
+  readyForLiveWithdrawals: boolean;
+}
+
+export interface ActivationPaymentRecord {
+  id: string;
+  reference: string;
+  userId: string;
+  userEmail: string;
+  userName?: string;
+  phone: string;
+  amountKes: number;
+  amountSubunit: number;
+  currency: string;
+  provider: string;
+  status: 'pending' | 'success' | 'failed' | 'cancelled' | 'failed_verification';
+  paystackStatus?: string;
+  paystackTransactionId?: string;
+  channel?: string;
+  failureReason?: string;
+  verifiedServerSide: boolean;
+  verifiedSource?: string;
+  paidAt?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PaystackTransactionRecord {
+  id: string;
+  reference: string;
+  userId: string;
+  userEmail?: string;
+  phone?: string;
+  type: 'workplace_activation' | 'withdrawal_request';
+  provider: string;
+  amountKes: number;
+  chargeKes: number;
+  netKes: number;
+  currency: string;
+  status: string;
+  channel?: string;
+  paystackTransactionId?: string;
+  failureReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PaystackWithdrawalRequest {
+  id: string;
+  reference: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  payoutChannel: 'mpesa' | 'bank';
+  accountName?: string;
+  bankCode?: string;
+  destinationAccount: string;
+  requestedAmountKes: number;
+  chargePercent: number;
+  chargeAmountKes: number;
+  payableAmountKes: number;
+  currency: string;
+  status: 'pending_approval' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'reversed';
+  fundsReserved?: boolean;
+  refundRestored?: boolean;
+  transferCode?: string;
+  transferReference?: string;
+  failureReason?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  paidAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface WalletLedgerEntry {
+  id: string;
+  userId: string;
+  reference: string;
+  type: string;
+  direction: string;
+  amountKes: number;
+  chargeKes?: number;
+  netKes?: number;
+  currency: string;
+  status: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface PaystackWebhookEventRecord {
+  id: string;
+  eventType: string;
+  reference?: string;
+  externalId?: string;
+  signatureVerified: boolean;
+  status: string;
+  error?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PaymentAuditLogRecord {
+  id: string;
+  actorId: string;
+  actorEmail?: string;
+  action: string;
+  reference?: string;
+  targetType: string;
+  targetId: string;
+  amountKes?: number;
+  details: string;
   createdAt: string;
 }
 

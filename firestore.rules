@@ -161,7 +161,7 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'accountStatus', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'permissions', 'invitedBy', 'accountStatus', 'emailVerified', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'permissions', 'invitedBy', 'accountStatus', 'emailVerified', 'photoUrl', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidNonEmptyString(data.email, 200) &&
         isValidNonEmptyString(data.fullName, 120) &&
@@ -173,13 +173,17 @@ service cloud.firestore {
         data.role in ['student', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
         data.accountStatus in ['pending_approval', 'active', 'suspended'] &&
         (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('workplaceActivated' in data) || data.workplaceActivated is bool) &&
+        isOptionalString(data, 'workplaceActivatedAt', 64) &&
+        isOptionalString(data, 'activationPaymentRef', 100) &&
+        isOptionalString(data, 'activationPhone', 40) &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         isOptionalString(data, 'updatedAt', 64);
     }
 
     function isValidStudentProfile(data) {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'accountStatus', 'referralCode', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'country', 'institution', 'bio', 'accountStatus', 'referralCode', 'referredByCode', 'preferredPaymentMethod', 'preferredPaymentAccount', 'savedPayoutMethods', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'country', 'institution', 'bio', 'accountStatus', 'referralCode', 'referredByCode', 'preferredPaymentMethod', 'preferredPaymentAccount', 'savedPayoutMethods', 'adminNotes', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidNonEmptyString(data.fullName, 120) &&
         isValidNonEmptyString(data.email, 200) &&
@@ -194,6 +198,10 @@ service cloud.firestore {
         isOptionalString(data, 'preferredPaymentAccount', 120) &&
         (!('savedPayoutMethods' in data) || (data.savedPayoutMethods is list && data.savedPayoutMethods.size() <= 20)) &&
         isOptionalString(data, 'adminNotes', 1000) &&
+        (!('workplaceActivated' in data) || data.workplaceActivated is bool) &&
+        isOptionalString(data, 'workplaceActivatedAt', 64) &&
+        isOptionalString(data, 'activationPaymentRef', 100) &&
+        isOptionalString(data, 'activationPhone', 40) &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         isOptionalString(data, 'updatedAt', 64);
     }
@@ -969,7 +977,7 @@ service cloud.firestore {
 
     // platformSettings (public doc readable by all; legal doc readable by all; writes strictly Super Admin or delegated Admin)
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['public', 'legal'] || isStaff());
+      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments'] || isStaff());
       allow list: if isStaff();
       allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
       allow delete: if false;
@@ -1117,5 +1125,50 @@ service cloud.firestore {
       allow create: if isValidId(logId) && isStaff() && incoming().actorId == request.auth.uid;
       allow update, delete: if false;
     }
+
+    // ------------------------------------------------------------------
+    // Paystack Payment System (STRICTLY server-authoritative writes)
+    // ------------------------------------------------------------------
+
+    // activationPayments (KSh 50 workplace activation records; written exclusively by backend Admin SDK)
+    match /activationPayments/{reference} {
+      allow get: if isValidId(reference) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // transactions (unified Paystack payment transactions; server-authoritative)
+    match /transactions/{reference} {
+      allow get: if isValidId(reference) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // withdrawalRequests (KES Paystack payout requests with 25% charge; mutations strictly via server Admin SDK)
+    match /withdrawalRequests/{reference} {
+      allow get: if isValidId(reference) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // walletLedger (immutable server-written KES ledger entries)
+    match /walletLedger/{entryId} {
+      allow get: if isValidId(entryId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // paymentWebhookEvents (server-verified Paystack webhook events & idempotency keys)
+    match /paymentWebhookEvents/{eventId} {
+      allow get, list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow write: if false;
+    }
+
+    // paymentAuditLogs (immutable server-written Paystack audit trail)
+    match /paymentAuditLogs/{logId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || isFinanceStaff() || hasStaffPerm('view_audit_logs');
+      allow write: if false;
+    }
   }
 }
+
