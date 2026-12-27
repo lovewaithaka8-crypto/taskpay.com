@@ -7,6 +7,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { formatDateTime, formatMoney, formatStatusLabel } from '../../lib/constants';
 import { AssignmentSubmission } from '../../lib/types';
 import { approveAssignmentSubmissionAtomic, createNotification, logAuditEvent } from '../../lib/firestoreService';
+import { triggerAutomatedEmail } from '../../lib/emailNotificationClient';
 import { isValidSafeUrl } from '../../lib/validators';
 import {
   EmptyState,
@@ -65,6 +66,11 @@ export function AdminSubmissions() {
       if (result.alreadyCredited) {
         pushToast('Already credited — duplicate reward safely prevented.', 'info');
       } else {
+        void triggerAutomatedEmail({
+          eventType: 'submission.approved',
+          entityId: selected.id,
+          discriminator: result.txId || 'approved',
+        });
         pushToast(`Approved and credited via ledger ID ${result.txId}.`, 'success');
       }
       setSelected(null);
@@ -97,6 +103,11 @@ export function AdminSubmissions() {
         targetId: selected.id,
         details: feedback,
         actorRole: effectiveRole,
+      });
+      void triggerAutomatedEmail({
+        eventType: status === 'correction_required' ? 'submission.requires_corrections' : 'submission.rejected',
+        entityId: selected.id,
+        discriminator: `${status}_${new Date().toISOString().slice(0, 16)}`,
       });
       pushToast(`Submission marked ${status.replace('_', ' ')}.`, 'info');
       setSelected(null);

@@ -31,19 +31,35 @@ export async function uploadValidatedDocument(
 
 export async function uploadBrandingMedia(
   file: File,
-  kind: 'logo' | 'background'
+  kind: 'logo' | 'favicon' | 'background' | 'dashboard_wallpaper'
 ): Promise<string> {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
-  if (!allowed.includes(file.type)) {
-    throw new Error('Upload a valid image file (PNG, JPG, WebP, or SVG).');
+  const allowed =
+    kind === 'favicon'
+      ? ['image/png', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/webp']
+      : ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
+  if (file.type && !allowed.includes(file.type)) {
+    throw new Error(
+      kind === 'favicon'
+        ? 'Upload a valid favicon image (PNG, SVG, ICO, or WebP).'
+        : 'Upload a valid image file (PNG, JPG, WebP, or SVG).'
+    );
   }
   if (file.size > 10 * 1024 * 1024) {
     throw new Error('Image must be 10 MB or smaller.');
   }
   const safeName = `${kind}_${Date.now()}_${cleanFileName(file.name)}`;
   const storageRef = ref(storage, `branding/${safeName}`);
-  await uploadBytes(storageRef, file, { contentType: file.type });
+  await uploadBytes(storageRef, file, { contentType: file.type || 'image/png' });
   return getDownloadURL(storageRef);
+}
+
+export async function uploadMarketplaceAttachment(
+  scope: 'tasks' | 'submissions' | 'connect',
+  entityId: string,
+  file: File,
+  maxSizeMb = 15
+): Promise<{ url: string; name: string }> {
+  return uploadValidatedDocument(`marketplace/${scope}/${entityId}`, file, maxSizeMb);
 }
 
 export async function uploadCampaignVideo(campaignId: string, file: File): Promise<string> {

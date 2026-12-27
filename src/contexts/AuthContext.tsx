@@ -26,6 +26,7 @@ import {
 import {
   AccountStatus,
   PlatformSettings,
+  SelfSignupAccountType,
   StaffProfile,
   StudentProfile,
   UserRecord,
@@ -39,6 +40,7 @@ import {
 } from '../lib/permissions';
 import { makeReferralCode } from '../lib/validators';
 import { logAuditEvent, recordReferralOnSignup } from '../lib/firestoreService';
+import { triggerAutomatedEmail } from '../lib/emailNotificationClient';
 
 export interface LoginResult {
   userDoc: UserRecord;
@@ -74,6 +76,7 @@ interface AuthContextValue {
     phone: string;
     country: string;
     password: string;
+    accountType?: SelfSignupAccountType;
     referralCode?: string;
     settings: PlatformSettings;
   }) => Promise<void>;
@@ -103,7 +106,11 @@ const STAFF_ROLES: UserRole[] = [
   'compliance_officer',
 ];
 
-function computeRoleState(fbUser: User, staffDoc: StaffProfile | null) {
+function computeRoleState(
+  fbUser: User,
+  staffDoc: StaffProfile | null,
+  userDoc?: UserRecord | null
+) {
   const email = (fbUser.email || '').toLowerCase();
   const isBootstrap =
     fbUser.emailVerified && email === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase();
@@ -115,7 +122,16 @@ function computeRoleState(fbUser: User, staffDoc: StaffProfile | null) {
     ? staffDoc.role
     : null;
 
-  const effectiveRole: UserRole = activeStaffRole || 'student';
+  const nonStaffRole: UserRole =
+    userDoc?.role === 'agent' ||
+    userDoc?.role === 'client' ||
+    userDoc?.role === 'worker'
+      ? userDoc.role
+      : userDoc?.accountType === 'client' || userDoc?.accountType === 'worker'
+      ? userDoc.accountType
+      : 'student';
+
+  const effectiveRole: UserRole = activeStaffRole || nonStaffRole;
   const effectivePermissions = resolveEffectivePermissions(
     effectiveRole,
     isBootstrap ? undefined : staffDoc?.permissions
@@ -144,6 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fullName?: string;
         phone?: string;
         country?: string;
+        accountType?: SelfSignupAccountType;
         referralCode?: string;
         settings?: PlatformSettings;
       }
@@ -157,7 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const email = (fbUser.email || '').toLowerCase();
       const isBootstrap =
         fbUser.emailVerified && email === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase();
-      const name = (extra?.fullName || fbUser.displayName || email.split('@')[0] || 'Student').slice(0, 120);
+      const name = (extra?.fullName || fbUser.displayName || email.split('@')[0] || 'User').slice(0, 120);
 
       let userDoc: UserRecord | null = null;
       try {
@@ -176,7 +193,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         : 'pending_approval';
 
       if (!userDoc) {
-        const newRole: UserRole = isBootstrap ? 'super_admin' : 'student';
+        const safeAccountType: SelfSignupAccountType =
+          extra?.accountType === 'client' || extra?.accountType === 'worker'
+            ? extra.accountType
+            : 'student';
+        // Never allow self-assigning super_admin, admin, agent, or staff roles on client signup
+        const newRole: UserRole = isBootstrap ? 'super_admin' : safeAccountType;
         userDoc = {
           uid: fbUser.uid,
           email: email.slice(0, 200),
@@ -184,6 +206,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           phone: (extra?.phone || '').slice(0, 40),
           country: (extra?.country || '').slice(0, 80),
           role: newRole,
+          accountType: isBootstrap ? 'student' : safeAccountType,
           accountStatus: initialStatus,
           emailVerified: fbUser.emailVerified,
           photoUrl: (fbUser.photoURL || '').slice(0, 500),
@@ -364,13 +387,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStudentProfile(studentDoc);
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
-      const roleState = computeRoleState(cred.user, staffDoc);
+      const roleState = computeRoleState(cred.user, staffDoc, userDoc);
       await logAuditEvent({
         action: 'user_login_google',
         targetType: 'users',
         targetId: cred.user.uid,
         details: `Signed in via Google (${roleState.effectiveRole})`,
         actorRole: roleState.effectiveRole,
+      });
+      void triggerAutomatedEmail({
+        eventType: 'account.new_login_detected',
+        entityId: cred.user.uid,
+        discriminator: 'google',
       });
       return {
         userDoc,
@@ -391,9 +419,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       phone: string;
       country: string;
       password: string;
+      accountType?: SelfSignupAccountType;
       referralCode?: string;
       settings: PlatformSettings;
     }) => {
+      const safeType: SelfSignupAccountType =
+        params.accountType === 'client' || params.accountType === 'worker'
+          ? params.accountType
+          : 'student';
       const cred = await createUserWithEmailAndPassword(auth, params.email, params.password);
       await updateProfile(cred.user, { displayName: params.fullName });
       try {
@@ -405,6 +438,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fullName: params.fullName,
         phone: params.phone,
         country: params.country,
+        accountType: safeType,
         referralCode: params.referralCode,
         settings: params.settings,
       });
@@ -414,11 +448,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
       await logAuditEvent({
-        action: 'student_registered',
+        action: `${safeType}_registered`,
         targetType: 'users',
         targetId: cred.user.uid,
-        details: 'Student registered via email/password',
-        actorRole: 'student',
+        details: `Account registered via email/password (${safeType})`,
+        actorRole: safeType,
+      });
+      void triggerAutomatedEmail({
+        eventType: 'account.registered',
+        entityId: cred.user.uid,
       });
     },
     [ensureUserRecords]
@@ -434,13 +472,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStudentProfile(studentDoc);
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
-      const roleState = computeRoleState(cred.user, staffDoc);
+      const roleState = computeRoleState(cred.user, staffDoc, userDoc);
       await logAuditEvent({
         action: 'user_login_email',
         targetType: 'users',
         targetId: cred.user.uid,
         details: `Signed in via Email/Password (${roleState.effectiveRole})`,
         actorRole: roleState.effectiveRole,
+      });
+      void triggerAutomatedEmail({
+        eventType: 'account.new_login_detected',
+        entityId: cred.user.uid,
+        discriminator: 'email',
       });
       return {
         userDoc,
@@ -479,7 +522,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const roleState = firebaseUser
-    ? computeRoleState(firebaseUser, staffProfile)
+    ? computeRoleState(firebaseUser, staffProfile, userRecord)
     : {
         isBootstrap: false,
         isRevokedStaff: false,

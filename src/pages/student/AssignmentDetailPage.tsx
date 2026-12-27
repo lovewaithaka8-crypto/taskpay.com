@@ -9,6 +9,7 @@ import { formatDate, formatMoney } from '../../lib/constants';
 import { Assignment, AssignmentSubmission } from '../../lib/types';
 import { uploadValidatedDocument } from '../../lib/storageService';
 import { createNotification } from '../../lib/firestoreService';
+import { triggerAutomatedEmail } from '../../lib/emailNotificationClient';
 import { isValidSafeUrl, makeId } from '../../lib/validators';
 import { LoadingRows, StatusText, inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitives';
 
@@ -120,6 +121,11 @@ export function AssignmentDetailPage() {
           updatedAt: now,
         });
         setMySubmission({ ...mySubmission, notes, fileUrl, fileName, status: 'submitted', updatedAt: now });
+        void triggerAutomatedEmail({
+          eventType: 'submission.resubmitted',
+          entityId: mySubmission.id,
+          discriminator: now.slice(0, 16),
+        });
         pushToast('Corrected work resubmitted for review.', 'success');
       } else {
         const subId = makeId('sub');
@@ -164,6 +170,10 @@ export function AssignmentDetailPage() {
           category: 'assignment',
         });
         setMySubmission({ id: subId, ...payload });
+        void triggerAutomatedEmail({
+          eventType: 'submission.received',
+          entityId: subId,
+        });
         pushToast('Assignment submitted for review.', 'success');
       }
       setFile(null);

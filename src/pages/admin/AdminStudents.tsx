@@ -15,6 +15,7 @@ import {
   Withdrawal,
 } from '../../lib/types';
 import { createNotification, logAuditEvent } from '../../lib/firestoreService';
+import { triggerAutomatedEmail } from '../../lib/emailNotificationClient';
 import {
   EmptyState,
   LoadingRows,
@@ -135,6 +136,23 @@ export function AdminStudents() {
         details: `Set ${student.email} status to ${status}`,
         actorRole: effectiveRole,
       });
+      const emailEvent =
+        status === 'active'
+          ? student.accountStatus === 'suspended'
+            ? 'account.restored'
+            : 'account.approved'
+          : status === 'suspended'
+          ? 'account.suspended'
+          : status === 'rejected'
+          ? 'account.rejected'
+          : null;
+      if (emailEvent) {
+        void triggerAutomatedEmail({
+          eventType: emailEvent,
+          entityId: student.uid,
+          discriminator: `${status}_${now.slice(0, 16)}`,
+        });
+      }
       pushToast(`Student account marked ${status.replace('_', ' ')}.`, 'success');
       setSelected({ ...student, accountStatus: status, adminNotes });
       await loadStudents();

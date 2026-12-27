@@ -71,7 +71,14 @@ import { AdminPolicies } from './pages/admin/AdminPolicies';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminAuditLogs } from './pages/admin/AdminAuditLogs';
 import { AdminGmail } from './pages/admin/AdminGmail';
+import { AdminEmailNotifications } from './pages/admin/AdminEmailNotifications';
 import { AdminPaystack } from './pages/admin/AdminPaystack';
+import { AdminMarketplace } from './pages/admin/AdminMarketplace';
+import { AdminPortalSettings } from './pages/admin/AdminPortalSettings';
+import { ClientPortal } from './pages/client/ClientPortal';
+import { WorkerPortal } from './pages/worker/WorkerPortal';
+import { AgentPortal } from './pages/agent/AgentPortal';
+import { TaskpayConnectPage } from './pages/shared/TaskpayConnectPage';
 
 export default function App() {
   return (
@@ -101,6 +108,7 @@ export default function App() {
                 <Route path="/terms" element={<Navigate to="/legal/terms-and-conditions" replace />} />
                 <Route path="/privacy" element={<Navigate to="/legal/privacy-policy" replace />} />
                 <Route path="/policies/guidelines" element={<Navigate to="/legal/student-guidelines" replace />} />
+                <Route path="/community-guidelines" element={<Navigate to="/legal/student-guidelines" replace />} />
                 <Route path="/policies/assignments" element={<Navigate to="/legal/assignment-policy" replace />} />
                 <Route path="/policies/videos" element={<Navigate to="/legal/video-watching-policy" replace />} />
                 <Route path="/policies/payments" element={<Navigate to="/legal/payment-policy" replace />} />
@@ -267,6 +275,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="email-notifications"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="send_notifications">
+                      <AdminEmailNotifications />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="students"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
@@ -298,6 +314,22 @@ export default function App() {
                     </ProtectedRoute>
                   }
                 />
+                <Route
+                  path="marketplace"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_assignments">
+                      <AdminMarketplace />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="connect"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
+                      <TaskpayConnectPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route path="settings" element={<StaffAccountSettings />} />
               </Route>
 
@@ -323,6 +355,61 @@ export default function App() {
                 <Route path="support" element={<StudentSupport />} />
                 <Route path="profile" element={<StudentProfile />} />
                 <Route path="settings" element={<StudentSettings />} />
+              </Route>
+
+              {/* Client Portal */}
+              <Route
+                path="/client"
+                element={
+                  <ProtectedRoute requireActivated>
+                    <DashboardLayout mode="client" />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<ClientPortal />} />
+                <Route path="post-task" element={<ClientPortal />} />
+                <Route path="tasks" element={<ClientPortal />} />
+                <Route path="proposals" element={<ClientPortal />} />
+                <Route path="work" element={<ClientPortal />} />
+              </Route>
+
+              {/* Worker & Service Provider Portal */}
+              <Route
+                path="/worker"
+                element={
+                  <ProtectedRoute requireActivated>
+                    <DashboardLayout mode="worker" />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<WorkerPortal />} />
+                <Route path="browse" element={<WorkerPortal />} />
+                <Route path="proposals" element={<WorkerPortal />} />
+                <Route path="active" element={<WorkerPortal />} />
+              </Route>
+
+              {/* Agent Portal */}
+              <Route
+                path="/agent"
+                element={
+                  <ProtectedRoute>
+                    <DashboardLayout mode="agent" />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<AgentPortal />} />
+              </Route>
+
+              {/* Shared TASKPAY CONNECT Real-Time Messaging */}
+              <Route
+                path="/connect"
+                element={
+                  <ProtectedRoute>
+                    <DashboardLayout mode="student" />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<TaskpayConnectPage />} />
               </Route>
 
               {/* Super Admin & Staff Control Centre */}
@@ -455,6 +542,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="email-notifications"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="send_notifications">
+                      <AdminEmailNotifications />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="reports"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="export_reports">
@@ -475,6 +570,30 @@ export default function App() {
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_settings">
                       <AdminSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="marketplace"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_assignments">
+                      <AdminMarketplace />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="connect"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
+                      <TaskpayConnectPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="portal-settings"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_settings">
+                      <AdminPortalSettings />
                     </ProtectedRoute>
                   }
                 />

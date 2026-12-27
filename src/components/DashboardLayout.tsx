@@ -15,12 +15,16 @@ import {
   LifeBuoy,
   LogOut,
   Mail,
+  MailCheck,
   Menu,
+  MessageSquare,
   PlaySquare,
   Scale,
   ScrollText,
   Settings,
   ShieldCheck,
+  Sliders,
+  Store,
   User,
   UserCog,
   Users,
@@ -31,8 +35,10 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { PolicyReacceptanceBanner } from './PolicyReacceptanceBanner';
 import { useAuth } from '../contexts/AuthContext';
-import { ROLE_LABELS, formatMoney } from '../lib/constants';
+import { usePlatform } from '../contexts/PlatformContext';
+import { ROLE_LABELS, formatMoney, formatStatusLabel } from '../lib/constants';
 import { PermissionKey } from '../lib/permissions';
+import { isValidSafeUrl } from '../lib/validators';
 
 interface NavItem {
   to: string;
@@ -51,7 +57,44 @@ const STUDENT_ITEMS: NavItem[] = [
   { to: '/dashboard/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" /> },
   { to: '/dashboard/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
   { to: '/dashboard/referrals', label: 'Referrals', icon: <Users className="w-4 h-4" /> },
+  { to: '/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" /> },
   { to: '/dashboard/notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
+  { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
+  { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
+  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+];
+
+const CLIENT_ITEMS: NavItem[] = [
+  { to: '/client', label: 'Client Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/client/post-task', label: 'Post a Task', icon: <Store className="w-4 h-4" /> },
+  { to: '/client/tasks', label: 'My Tasks', icon: <Briefcase className="w-4 h-4" /> },
+  { to: '/client/proposals', label: 'Proposals', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/client/work', label: 'Review Work', icon: <FileText className="w-4 h-4" /> },
+  { to: '/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" /> },
+  { to: '/dashboard/wallet', label: 'Payments & Wallet', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
+  { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
+  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+];
+
+const WORKER_ITEMS: NavItem[] = [
+  { to: '/worker', label: 'Worker Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/worker/browse', label: 'Browse Tasks', icon: <Store className="w-4 h-4" /> },
+  { to: '/worker/proposals', label: 'My Proposals', icon: <FileText className="w-4 h-4" /> },
+  { to: '/worker/active', label: 'Assigned Work', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" /> },
+  { to: '/dashboard/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/dashboard/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
+  { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
+  { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
+  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+];
+
+const AGENT_ITEMS: NavItem[] = [
+  { to: '/agent', label: 'Agent Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" /> },
+  { to: '/dashboard/wallet', label: 'Commissions Wallet', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/dashboard/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
   { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
   { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
   { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
@@ -59,7 +102,8 @@ const STUDENT_ITEMS: NavItem[] = [
 
 const ADMIN_ITEMS: NavItem[] = [
   { to: '/admin', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true, requiredPermission: 'view_overview' },
-  { to: '/admin/students', label: 'Students', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_students' },
+  { to: '/admin/marketplace', label: 'Marketplace Tasks', icon: <Store className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
+  { to: '/admin/students', label: 'Users & Students', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_students' },
   { to: '/admin/assignments', label: 'Assignments', icon: <Briefcase className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
   { to: '/admin/submissions', label: 'Submissions', icon: <ClipboardCheck className="w-4 h-4" />, requiredPermission: 'review_submissions' },
   { to: '/admin/videos', label: 'Video Campaigns', icon: <Video className="w-4 h-4" />, requiredPermission: 'manage_videos' },
@@ -68,18 +112,21 @@ const ADMIN_ITEMS: NavItem[] = [
   { to: '/admin/paystack', label: 'Paystack Payments', icon: <CreditCard className="w-4 h-4" />, requiredPermission: 'view_finance' },
   { to: '/admin/wallets', label: 'Wallets', icon: <Wallet className="w-4 h-4" />, requiredPermission: 'view_wallets' },
   { to: '/admin/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" />, requiredPermission: 'manage_withdrawals' },
-  { to: '/admin/referrals', label: 'Referrals', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_referrals' },
+  { to: '/admin/referrals', label: 'Referrals & Agents', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_referrals' },
   { to: '/admin/staff', label: 'Staff & Roles', icon: <UserCog className="w-4 h-4" />, requiredPermission: 'manage_staff' },
+  { to: '/admin/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" />, requiredPermission: 'manage_support' },
   { to: '/admin/notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" />, requiredPermission: 'send_notifications' },
   { to: '/admin/support', label: 'Support Tickets', icon: <LifeBuoy className="w-4 h-4" />, requiredPermission: 'manage_support' },
-  { to: '/admin/gmail', label: 'Gmail Control Centre', icon: <Mail className="w-4 h-4" />, requiredPermission: 'manage_support' },
+  { to: '/admin/gmail', label: 'TASKPAY MAIL (Gmail)', icon: <Mail className="w-4 h-4" />, requiredPermission: 'manage_support' },
+  { to: '/admin/email-notifications', label: 'Email Notifications', icon: <MailCheck className="w-4 h-4" />, requiredPermission: 'send_notifications' },
   { to: '/admin/reports', label: 'Reports & Export', icon: <FileText className="w-4 h-4" />, requiredPermission: 'export_reports' },
   { to: '/admin/policies', label: 'Legal Policies', icon: <Scale className="w-4 h-4" />, requiredPermission: 'manage_policies' },
+  { to: '/admin/portal-settings', label: 'Portal & Brand', icon: <Sliders className="w-4 h-4" />, requiredPermission: 'manage_settings' },
   { to: '/admin/settings', label: 'Configuration', icon: <Settings className="w-4 h-4" />, requiredPermission: 'manage_settings' },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: <ScrollText className="w-4 h-4" />, requiredPermission: 'view_audit_logs' },
 ];
 
-export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
+export function DashboardLayout({ mode }: { mode: 'student' | 'admin' | 'client' | 'worker' | 'agent' }) {
   const {
     userRecord,
     wallet,
@@ -91,6 +138,7 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
     sendVerification,
     refreshAuthProfile,
   } = useAuth();
+  const { portalSettings } = usePlatform();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -99,7 +147,26 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
   const items =
     mode === 'admin'
       ? ADMIN_ITEMS.filter((i) => !i.requiredPermission || hasPermission(i.requiredPermission))
+      : mode === 'client'
+      ? CLIENT_ITEMS
+      : mode === 'worker'
+      ? WORKER_ITEMS
+      : mode === 'agent'
+      ? AGENT_ITEMS
       : STUDENT_ITEMS;
+
+  const portalLabel =
+    mode === 'admin'
+      ? 'Control Centre'
+      : mode === 'client'
+      ? 'Client Portal'
+      : mode === 'worker'
+      ? 'Worker Portal'
+      : mode === 'agent'
+      ? 'Agent Portal'
+      : 'Student Portal';
+
+  const hasWallpaper = portalSettings.dashboardWallpaperUrl && isValidSafeUrl(portalSettings.dashboardWallpaperUrl);
 
   const handleLogout = async () => {
     await logout();
@@ -146,7 +213,7 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         {!collapsed && (
           <p className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-[#64748B]">
-            {mode === 'admin' ? 'Control Centre' : 'Student Portal'}
+            {portalLabel}
           </p>
         )}
         {items.map((item) => (
@@ -194,7 +261,14 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
   );
 
   return (
-    <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex relative">
+      {hasWallpaper && (
+        <div
+          className="fixed inset-0 z-0 opacity-[0.06] pointer-events-none bg-cover bg-center"
+          style={{ backgroundImage: `url("${portalSettings.dashboardWallpaperUrl}")` }}
+          aria-hidden="true"
+        />
+      )}
       {/* Desktop sidebar */}
       <aside
         className={`hidden lg:block shrink-0 bg-[#080F1B] border-r border-white/[0.07] transition-[width] duration-200 sticky top-0 h-screen no-print ${
@@ -236,7 +310,7 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' }) {
               <p className="text-xs text-[#94A3B8] truncate">
                 {ROLE_LABELS[effectiveRole] || 'Student'}
                 <span aria-hidden="true"> · </span>
-                {userRecord?.accountStatus === 'active' ? 'Active' : userRecord?.accountStatus === 'suspended' ? 'Suspended' : 'Pending Approval'}
+                {formatStatusLabel(userRecord?.accountStatus || 'pending_approval')}
               </p>
             </div>
           </div>

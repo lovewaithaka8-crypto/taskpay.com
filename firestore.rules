@@ -159,9 +159,16 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     // Validation Blueprints
     // ------------------------------------------------------------------
+    function isAgent() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'agent' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus in ['active', 'approved'];
+    }
+
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'accountStatus', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'permissions', 'invitedBy', 'accountStatus', 'emailVerified', 'photoUrl', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'accountType', 'permissions', 'invitedBy', 'accountStatus', 'rejectionReason', 'restrictedReason', 'assignedAgentId', 'emailVerified', 'photoUrl', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidNonEmptyString(data.email, 200) &&
         isValidNonEmptyString(data.fullName, 120) &&
@@ -169,9 +176,13 @@ service cloud.firestore {
         isOptionalString(data, 'country', 80) &&
         isOptionalString(data, 'photoUrl', 500) &&
         isOptionalString(data, 'invitedBy', 128) &&
+        isOptionalString(data, 'rejectionReason', 600) &&
+        isOptionalString(data, 'restrictedReason', 600) &&
+        isOptionalString(data, 'assignedAgentId', 128) &&
+        (!('accountType' in data) || data.accountType in ['student', 'client', 'worker', 'agent']) &&
         isOptionalStringList(data, 'permissions', 40) &&
-        data.role in ['student', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
-        data.accountStatus in ['pending_approval', 'active', 'suspended'] &&
+        data.role in ['student', 'client', 'worker', 'agent', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
+        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended'] &&
         (!('emailVerified' in data) || data.emailVerified is bool) &&
         (!('workplaceActivated' in data) || data.workplaceActivated is bool) &&
         isOptionalString(data, 'workplaceActivatedAt', 64) &&
@@ -191,7 +202,7 @@ service cloud.firestore {
         isOptionalString(data, 'country', 80) &&
         isOptionalString(data, 'institution', 160) &&
         isOptionalString(data, 'bio', 500) &&
-        data.accountStatus in ['pending_approval', 'active', 'suspended'] &&
+        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended'] &&
         isValidNonEmptyString(data.referralCode, 32) &&
         isOptionalString(data, 'referredByCode', 32) &&
         isOptionalString(data, 'preferredPaymentMethod', 40) &&
@@ -539,12 +550,12 @@ service cloud.firestore {
 
     // users
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isStaff());
-      allow list: if isAdmin() || isStaff();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isStaff() || (isAgent() && existing().assignedAgentId == request.auth.uid));
+      allow list: if isAdmin() || isStaff() || (isAgent() && resource.data.assignedAgentId == request.auth.uid);
       allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
         incoming().uid == request.auth.uid &&
         (
-          (incoming().role == 'student' && incoming().accountStatus in ['pending_approval', 'active']) ||
+          (incoming().role in ['student', 'client', 'worker'] && incoming().accountStatus in ['pending_approval', 'pending_review', 'active']) ||
           (isBootstrapSuperAdmin() && incoming().role == 'super_admin' && incoming().accountStatus == 'active')
         );
       allow update: if isValidId(userId) && isValidUser(incoming()) && (
@@ -557,27 +568,27 @@ service cloud.firestore {
         ) ||
         (
           isAdmin() &&
-          existing().role == 'student' &&
-          incoming().role == 'student' &&
+          existing().role in ['student', 'client', 'worker', 'agent'] &&
+          incoming().role in ['student', 'client', 'worker', 'agent'] &&
           incoming().uid == existing().uid &&
           incoming().createdAt == existing().createdAt &&
           (
             incoming().accountStatus != 'suspended' ||
             hasStaffPerm('suspend_accounts')
           ) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'rejectionReason', 'restrictedReason', 'assignedAgentId', 'updatedAt'])
         ) ||
         (
           isVerificationStaff() &&
-          existing().role == 'student' &&
-          incoming().role == 'student' &&
+          existing().role in ['student', 'client', 'worker'] &&
+          incoming().role == existing().role &&
           incoming().uid == existing().uid &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'rejectionReason', 'restrictedReason', 'updatedAt']) &&
           (
             incoming().accountStatus == existing().accountStatus ||
-            (incoming().accountStatus in ['active', 'pending_approval'] && hasStaffPerm('verify_students')) ||
-            (incoming().accountStatus == 'suspended' && hasStaffPerm('suspend_accounts'))
+            (incoming().accountStatus in ['active', 'approved', 'pending_approval', 'pending_review', 'rejected'] && hasStaffPerm('verify_students')) ||
+            (incoming().accountStatus in ['suspended', 'restricted'] && hasStaffPerm('suspend_accounts'))
           )
         ) ||
         (
@@ -975,9 +986,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // platformSettings (public doc readable by all; legal doc readable by all; writes strictly Super Admin or delegated Admin)
+    // platformSettings (public, legal, payments, portal readable by all; writes strictly Super Admin or delegated Admin)
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments'] || isStaff());
+      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments', 'portal'] || isStaff());
       allow list: if isStaff();
       allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
       allow delete: if false;
@@ -1169,6 +1180,218 @@ service cloud.firestore {
       allow get, list: if isAdmin() || isComplianceStaff() || isFinanceStaff() || hasStaffPerm('view_audit_logs');
       allow write: if false;
     }
+
+    // ------------------------------------------------------------------
+    // TASKPAY Unified Marketplace, Proposals & TASKPAY CONNECT
+    // ------------------------------------------------------------------
+
+    // marketplaceTasks (clients post own tasks; workers/agents read open/published; strict participant/admin updates)
+    match /marketplaceTasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        isComplianceStaff() ||
+        (isSignedIn() && (
+          existing().status in ['open', 'published'] ||
+          existing().clientId == request.auth.uid ||
+          existing().assignedWorkerId == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() ||
+        isAssignmentStaff() ||
+        isComplianceStaff() ||
+        (isSignedIn() && (
+          resource.data.status in ['open', 'published'] ||
+          resource.data.clientId == request.auth.uid ||
+          resource.data.assignedWorkerId == request.auth.uid
+        ));
+      allow create: if isValidId(taskId) && isSignedIn() &&
+        incoming().clientId == request.auth.uid &&
+        incoming().status in ['draft', 'open', 'published'] &&
+        incoming().budget is number && incoming().budget >= 0 && incoming().budget <= 10000000 &&
+        isValidNonEmptyString(incoming().title, 180) &&
+        isValidNonEmptyString(incoming().description, 5000);
+      allow update: if isValidId(taskId) && isSignedIn() && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        (
+          existing().clientId == request.auth.uid &&
+          incoming().clientId == existing().clientId &&
+          incoming().createdAt == existing().createdAt
+        ) ||
+        (
+          existing().assignedWorkerId == request.auth.uid &&
+          incoming().clientId == existing().clientId &&
+          incoming().assignedWorkerId == existing().assignedWorkerId &&
+          incoming().budget == existing().budget &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'startedAt', 'submittedAt', 'reviewWindowEndsAt',
+            'submissionNotes', 'submissionFileUrl', 'submissionFileName', 'updatedAt'
+          ]) &&
+          incoming().status in ['accepted', 'in_progress', 'submitted', 'resubmitted', 'under_client_review', 'under_admin_review', 'disputed']
+        ) ||
+        (
+          existing().status in ['open', 'published', 'proposal_pending'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['proposalCount', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    // taskProposals (workers submit own; readable by worker, task client, and admin/staff)
+    match /taskProposals/{proposalId} {
+      allow get: if isValidId(proposalId) && isSignedIn() && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        existing().workerId == request.auth.uid ||
+        existing().clientId == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isAssignmentStaff() ||
+        (isSignedIn() && (
+          resource.data.workerId == request.auth.uid ||
+          resource.data.clientId == request.auth.uid
+        ));
+      allow create: if isValidId(proposalId) && isSignedIn() &&
+        incoming().workerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().proposedAmount is number && incoming().proposedAmount >= 0 &&
+        incoming().workerId != incoming().clientId &&
+        exists(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId));
+      allow update: if isValidId(proposalId) && isSignedIn() && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        (
+          existing().workerId == request.auth.uid &&
+          incoming().workerId == existing().workerId &&
+          incoming().status == 'withdrawn' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) ||
+        (
+          existing().clientId == request.auth.uid &&
+          incoming().workerId == existing().workerId &&
+          incoming().clientId == existing().clientId &&
+          incoming().status in ['accepted', 'rejected'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientFeedback', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(proposalId) && isAdmin();
+    }
+
+    // connectConversations (TASKPAY CONNECT — strictly participants or admins/super_admin)
+    match /connectConversations/{convId} {
+      allow get: if isValidId(convId) && isSignedIn() && (
+        isAdmin() ||
+        isSupportStaff() ||
+        request.auth.uid in existing().participantIds
+      );
+      allow list: if isAdmin() ||
+        isSupportStaff() ||
+        (isSignedIn() && request.auth.uid in resource.data.participantIds);
+      allow create: if isValidId(convId) && isSignedIn() &&
+        incoming().createdBy == request.auth.uid &&
+        request.auth.uid in incoming().participantIds &&
+        incoming().participantIds is list &&
+        incoming().participantIds.size() >= 1 &&
+        incoming().participantIds.size() <= 15 &&
+        isValidNonEmptyString(incoming().subject, 200);
+      allow update: if isValidId(convId) && isSignedIn() && (
+        isAdmin() ||
+        isSupportStaff() ||
+        request.auth.uid in existing().participantIds
+      );
+      allow delete: if isValidId(convId) && isSuperAdmin();
+    }
+
+    // connectMessages (strictly conversation participants or admins/support)
+    match /connectMessages/{msgId} {
+      allow get: if isValidId(msgId) && isSignedIn() && (
+        isAdmin() ||
+        isSupportStaff() ||
+        (exists(/databases/$(database)/documents/connectConversations/$(existing().conversationId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/connectConversations/$(existing().conversationId)).data.participantIds)
+      );
+      allow list: if isAdmin() ||
+        isSupportStaff() ||
+        (isSignedIn() && resource.data.senderId == request.auth.uid) ||
+        (isSignedIn() &&
+          exists(/databases/$(database)/documents/connectConversations/$(resource.data.conversationId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/connectConversations/$(resource.data.conversationId)).data.participantIds);
+      allow create: if isValidId(msgId) && isSignedIn() &&
+        incoming().senderId == request.auth.uid &&
+        isValidNonEmptyString(incoming().body, 4000) &&
+        exists(/databases/$(database)/documents/connectConversations/$(incoming().conversationId)) &&
+        (
+          isAdmin() ||
+          isSupportStaff() ||
+          request.auth.uid in get(/databases/$(database)/documents/connectConversations/$(incoming().conversationId)).data.participantIds
+        );
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Automated Email Notification System (server-authoritative writes)
+    // ------------------------------------------------------------------
+
+    // emailNotifications (users read own records; admins/support read all; writes strictly server Admin SDK)
+    match /emailNotifications/{eventId} {
+      allow get: if isValidId(eventId) && (
+        isAdmin() ||
+        isSupportStaff() ||
+        hasStaffPerm('send_notifications') ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() ||
+        isSupportStaff() ||
+        hasStaffPerm('send_notifications') ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // emailQueue (strictly admin/support read-only; mutations strictly server Admin SDK)
+    match /emailQueue/{eventId} {
+      allow get, list: if isAdmin() || isSupportStaff() || hasStaffPerm('send_notifications');
+      allow write: if false;
+    }
+
+    // emailDeliveryLogs (immutable delivery audit trail; read-only for admin/compliance/support)
+    match /emailDeliveryLogs/{logId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || isSupportStaff() || hasStaffPerm('view_audit_logs');
+      allow write: if false;
+    }
+
+    // emailTemplates (admin/staff read; writes strictly Super Admin or settings admin)
+    match /emailTemplates/{templateId} {
+      allow get, list: if isAdmin() || isSupportStaff() || hasStaffPerm('send_notifications') || hasStaffPerm('manage_settings');
+      allow create, update: if isValidId(templateId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
+      allow delete: if isValidId(templateId) && isSuperAdmin();
+    }
+
+    // emailPreferences (owner reads/creates/updates own; mandatory security/transactional/payment flags ALWAYS locked true)
+    match /emailPreferences/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'transactionalEmails', 'securityAlerts', 'paymentNotifications', 'taskUpdates', 'platformUpdates', 'marketingAnnouncements', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'transactionalEmails', 'securityAlerts', 'paymentNotifications', 'taskUpdates', 'platformUpdates', 'marketingAnnouncements', 'updatedAt']) &&
+        incoming().userId == request.auth.uid &&
+        incoming().transactionalEmails == true &&
+        incoming().securityAlerts == true &&
+        incoming().paymentNotifications == true &&
+        incoming().taskUpdates is bool &&
+        incoming().platformUpdates is bool &&
+        incoming().marketingAnnouncements is bool &&
+        incoming().updatedAt is string && incoming().updatedAt.size() <= 64;
+      allow delete: if false;
+    }
+
+    // emailSystemSettings (admin read; writes strictly Super Admin or settings admin)
+    match /emailSystemSettings/{settingId} {
+      allow get, list: if isAdmin() || isSupportStaff() || hasStaffPerm('manage_settings');
+      allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
+      allow delete: if false;
+    }
   }
 }
+
 

@@ -10,6 +10,18 @@ import {
   handleRequestWithdrawal,
   handleVerifyActivation,
 } from './server/paystackCore.js';
+import {
+  getEmailProviderStatus,
+  handleEmailAdminPreview,
+  handleEmailAdminRetry,
+  handleEmailAdminSaveSettings,
+  handleEmailAdminSaveTemplate,
+  handleEmailAdminSendTest,
+  handleEmailOverview,
+  handleProcessEmailTrigger,
+  handleProcessRetryQueue,
+  handleResendWebhook,
+} from './server/emailCore.js';
 
 interface RawBodyRequest extends Request {
   rawBody?: Buffer;
@@ -89,6 +101,74 @@ async function startServer() {
 
   app.post('/api/webhooks/paystack', webhookRouteHandler);
   app.post('/api/payments/webhook', webhookRouteHandler);
+
+  // Automated Email Notification Engine API
+  app.get('/api/emails/status', (_req: Request, res: Response) => {
+    const s = getEmailProviderStatus();
+    res.json({
+      provider: s.provider,
+      readyToSend: s.readyToSend,
+      readyForWebhooks: s.readyForWebhooks,
+    });
+  });
+
+  app.get('/api/emails/overview', async (req: Request, res: Response) => {
+    const result = await handleEmailOverview(req.headers.authorization, {
+      status: typeof req.query['status'] === 'string' ? req.query['status'] : undefined,
+      eventType: typeof req.query['eventType'] === 'string' ? req.query['eventType'] : undefined,
+      search: typeof req.query['search'] === 'string' ? req.query['search'] : undefined,
+    });
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/trigger', async (req: Request, res: Response) => {
+    const result = await handleProcessEmailTrigger(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/retry-queue', async (req: Request, res: Response) => {
+    const result = await handleProcessRetryQueue(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/admin/retry', async (req: Request, res: Response) => {
+    const result = await handleEmailAdminRetry(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/admin/templates', async (req: Request, res: Response) => {
+    const result = await handleEmailAdminSaveTemplate(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/admin/preview', async (req: Request, res: Response) => {
+    const result = await handleEmailAdminPreview(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/admin/test', async (req: Request, res: Response) => {
+    const result = await handleEmailAdminSendTest(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/emails/admin/settings', async (req: Request, res: Response) => {
+    const result = await handleEmailAdminSaveSettings(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  // Resend delivery webhook handler (verifies Svix HMAC-SHA256 against exact raw bytes)
+  app.post('/api/webhooks/resend', async (req: RawBodyRequest, res: Response) => {
+    const raw = req.rawBody ?? Buffer.alloc(0);
+    const svixId = req.headers['svix-id'] ?? req.headers['webhook-id'];
+    const svixTs = req.headers['svix-timestamp'] ?? req.headers['webhook-timestamp'];
+    const svixSig = req.headers['svix-signature'] ?? req.headers['webhook-signature'];
+    const result = await handleResendWebhook(raw, {
+      svixId: typeof svixId === 'string' ? svixId : undefined,
+      svixTimestamp: typeof svixTs === 'string' ? svixTs : undefined,
+      svixSignature: typeof svixSig === 'string' ? svixSig : undefined,
+    });
+    res.status(result.status).json(result.body);
+  });
 
   // Unknown API route fallback
   app.use('/api', (_req: Request, res: Response) => {

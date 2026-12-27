@@ -1,4 +1,4 @@
-import { LegalSettings, PlatformSettings, StaffRole } from './types';
+import { ApplicationPortalSettings, LegalSettings, PlatformSettings, StaffRole } from './types';
 
 export const HERO_IMAGE = '/src/assets/images/hero_taskpay_workspace_1798286568183.jpg';
 export const ABOUT_IMAGE = '/src/assets/images/about_students_collab_1798286568710.jpg';
@@ -43,6 +43,9 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
 
 export const ROLE_LABELS: Record<string, string> = {
   student: 'Student',
+  client: 'Client',
+  worker: 'Worker / Service Provider',
+  agent: 'Agent',
   super_admin: 'Super Administrator',
   admin: 'Administrator',
   assignment_manager: 'Assignment Manager',
@@ -53,6 +56,44 @@ export const ROLE_LABELS: Record<string, string> = {
   support_agent: 'Student Support Agent',
   verification_officer: 'Student Verification Officer',
   compliance_officer: 'Reports & Compliance Officer',
+};
+
+export const MARKETPLACE_CATEGORIES = [
+  'Academic Assistance',
+  'Research & Analysis',
+  'Data Entry & Spreadsheets',
+  'Document Formatting & Editing',
+  'Transcription & Subtitling',
+  'Digital Content & Writing',
+  'Design & Presentations',
+  'Technical & Web Tasks',
+  'Surveys & Field Support',
+  'General Digital Tasks',
+];
+
+export const DEFAULT_PORTAL_SETTINGS: ApplicationPortalSettings = {
+  registrationOpen: true,
+  clientApplicationsOpen: true,
+  workerApplicationsOpen: true,
+  agentApplicationsOpen: true,
+  activationRequired: true,
+  activationFeeKes: 50,
+  withdrawalChargePercent: 25,
+  platformCommissionPercent: 10,
+  adminReviewWindowMinutes: 90,
+  websiteName: 'TASKPAY.COM',
+  tagline: 'Work Smarter. Complete Tasks. Earn More.',
+  logoUrl: '',
+  faviconUrl: '',
+  homepageBackgroundUrl: '',
+  dashboardWallpaperUrl: '',
+  brandAccentPrimary: '#00D98B',
+  brandAccentSecondary: '#38BDF8',
+  announcementEnabled: false,
+  announcementText: '',
+  whatsappSupportNumber: '',
+  supportEmail: 'support@taskpay.com',
+  footerNote: '© TASKPAY.COM — Unified Digital Task, Service Marketplace & Payment Platform.',
 };
 
 export const STAFF_ROLE_OPTIONS: StaffRole[] = [
@@ -251,22 +292,32 @@ export function getStatusColorClass(status?: string): string {
     case 'completed':
     case 'resolved':
     case 'open':
+    case 'published':
+    case 'accepted':
       return 'text-[#00D98B]';
     case 'pending':
     case 'pending_approval':
     case 'pending_review':
+    case 'proposal_pending':
     case 'under_review':
+    case 'under_client_review':
+    case 'under_admin_review':
+    case 'assigned':
     case 'in_progress':
     case 'processing':
     case 'submitted':
+    case 'resubmitted':
     case 'qualified':
     case 'paused':
       return 'text-[#38BDF8]';
     case 'correction_required':
+    case 'correction_requested':
+    case 'restricted':
       return 'text-amber-400';
     case 'suspended':
     case 'rejected':
     case 'cancelled':
+    case 'disputed':
     case 'failed':
     case 'flagged':
       return 'text-rose-400';

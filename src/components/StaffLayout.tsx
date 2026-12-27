@@ -13,6 +13,7 @@ import {
   LifeBuoy,
   LogOut,
   Mail,
+  MailCheck,
   Menu,
   PlaySquare,
   Scale,
@@ -129,6 +130,12 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     label: 'Gmail Control Centre',
     icon: <Mail className="w-4 h-4" />,
     requiredPermission: 'manage_support',
+  },
+  {
+    to: '/staff/email-notifications',
+    label: 'Email Notifications',
+    icon: <MailCheck className="w-4 h-4" />,
+    requiredPermission: 'send_notifications',
   },
   {
     to: '/staff/students',

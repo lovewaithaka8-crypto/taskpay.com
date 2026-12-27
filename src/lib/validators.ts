@@ -68,6 +68,7 @@ export const registerSchema = z
     country: z.string().trim().min(2, 'Select your country').max(80),
     password: z.string().min(8, 'Password must be at least 8 characters').max(128),
     confirmPassword: z.string(),
+    accountType: z.enum(['student', 'client', 'worker']).optional(),
     referralCode: z.string().trim().max(32).optional(),
     acceptTerms: z.literal(true, {
       message: 'You must agree to the platform terms',

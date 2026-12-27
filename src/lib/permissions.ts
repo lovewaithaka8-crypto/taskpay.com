@@ -129,6 +129,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
   student: [],
+  client: [],
+  worker: [],
+  agent: [],
   super_admin: ALL_PERMISSIONS.map((p) => p.key),
   admin: [
     'view_overview',
@@ -242,7 +245,7 @@ export function resolveEffectivePermissions(
   explicitPermissions?: string[] | null
 ): PermissionKey[] {
   if (role === 'super_admin') return ALL_PERMISSIONS.map((p) => p.key);
-  if (role === 'student') return [];
+  if (role === 'student' || role === 'client' || role === 'worker' || role === 'agent') return [];
   if (explicitPermissions && explicitPermissions.length > 0) {
     const validSet = new Set<string>(ALL_PERMISSIONS.map((p) => p.key));
     return explicitPermissions.filter((p): p is PermissionKey => validSet.has(p));
@@ -284,6 +287,12 @@ export function getDefaultLandingRoute(role: UserRole, permissions?: PermissionK
       return '/staff/verification';
     case 'compliance_officer':
       return '/staff/compliance';
+    case 'client':
+      return '/client';
+    case 'worker':
+      return '/worker';
+    case 'agent':
+      return '/agent';
     case 'student':
     default:
       if (permissions && permissions.length > 0 && permissions.includes('view_overview')) {

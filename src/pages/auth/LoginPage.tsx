@@ -70,11 +70,29 @@ export function LoginPage() {
   const [needsVerifyEmail, setNeedsVerifyEmail] = useState(false);
 
   const handleVerifiedRedirect = async (result: LoginResult) => {
-    // Deny suspended accounts immediately
+    // Deny suspended, rejected, or restricted accounts with clear recorded reason
     if (result.userDoc.accountStatus === 'suspended') {
       await logout();
       setError(
         'Your account is currently suspended. Contact support if you believe this is an error.'
+      );
+      return;
+    }
+    if (result.userDoc.accountStatus === 'rejected') {
+      await logout();
+      setError(
+        result.userDoc.rejectionReason
+          ? `Your account application was not approved: ${result.userDoc.rejectionReason}`
+          : 'Your account application was not approved. Contact support for more information.'
+      );
+      return;
+    }
+    if (result.userDoc.accountStatus === 'restricted') {
+      await logout();
+      setError(
+        result.userDoc.restrictedReason
+          ? `Your account is currently restricted: ${result.userDoc.restrictedReason}`
+          : 'Your account access is currently restricted. Contact support for review.'
       );
       return;
     }
@@ -107,9 +125,14 @@ export function LoginPage() {
 
     // Only honor "from" when it matches the user's verified role boundary
     if (from && from.startsWith('/') && !from.startsWith('/login') && !from.startsWith('/register')) {
-      const isAdminRoute = from.startsWith('/admin');
-      if (isAdminRoute && result.effectiveRole === 'student') {
-        navigate('/dashboard', { replace: true });
+      const isRestrictedRoute = from.startsWith('/admin') || from.startsWith('/staff');
+      const isNonStaffRole =
+        result.effectiveRole === 'student' ||
+        result.effectiveRole === 'client' ||
+        result.effectiveRole === 'worker' ||
+        result.effectiveRole === 'agent';
+      if (isRestrictedRoute && isNonStaffRole) {
+        navigate(landing, { replace: true });
         return;
       }
       navigate(from, { replace: true });
@@ -163,10 +186,10 @@ export function LoginPage() {
         <div className="mb-7">
           <BrandLogo size="md" />
           <h1 className="text-2xl font-bold text-[#F8FAFC] mt-5">
-            Student Sign In
+            Sign In to TASKPAY
           </h1>
           <p className="text-sm text-[#94A3B8] mt-1 leading-relaxed">
-            Sign in to access your TASKPAY.COM student workplace, assignments, video campaigns, and wallet.
+            Access your Client, Worker, Agent, or Student workplace — your authorized dashboard loads automatically.
           </p>
         </div>
 

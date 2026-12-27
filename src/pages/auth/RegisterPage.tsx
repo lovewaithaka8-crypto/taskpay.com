@@ -11,12 +11,23 @@ import { recordPolicyAcceptances } from '../../lib/policyAcceptanceService';
 import { BrandLogo } from '../../components/BrandLogo';
 import { inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitives';
 
+import { SelfSignupAccountType } from '../../lib/types';
+
 export function RegisterPage() {
   const { registerWithEmail, signInWithGoogle } = useAuth();
-  const { settings, pushToast } = usePlatform();
+  const { settings, portalSettings, pushToast } = usePlatform();
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
+  const initialTypeParam = params.get('type');
+  const initialAccountType: SelfSignupAccountType =
+    initialTypeParam === 'worker'
+      ? 'worker'
+      : initialTypeParam === 'client'
+      ? 'client'
+      : 'student';
+
+  const [accountType, setAccountType] = useState<SelfSignupAccountType>(initialAccountType);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -28,19 +39,23 @@ export function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  if (!settings.registrationEnabled) {
+  if (!settings.registrationEnabled || !portalSettings.registrationOpen) {
     return (
       <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-14">
         <div className="max-w-md w-full bg-[#0D1726] border border-white/[0.09] rounded-2xl p-8 text-center">
           <h1 className="text-xl font-bold mb-2">Registrations Temporarily Paused</h1>
           <p className="text-sm text-[#94A3B8] mb-6">
-            New student registrations are currently paused by platform administrators. Please check back later.
+            New account registrations are currently paused by the Super Administrator. Please check back later.
           </p>
           <Link to="/" className={secondaryBtnClass}>Back to Home</Link>
         </div>
       </div>
     );
   }
+
+  const isSelectedTypeClosed =
+    (accountType === 'client' && !portalSettings.clientApplicationsOpen) ||
+    (accountType === 'worker' && !portalSettings.workerApplicationsOpen);
 
   const recordCoreConsent = async (uid: string, source: 'registration' | 'google_signup') => {
     const termsDoc = DEFAULT_POLICY_BY_SLUG['terms-and-conditions'];
@@ -55,6 +70,11 @@ export function RegisterPage() {
     e.preventDefault();
     setError('');
 
+    if (isSelectedTypeClosed) {
+      setError(`${accountType === 'client' ? 'Client' : 'Worker'} applications are currently paused by the Super Administrator.`);
+      return;
+    }
+
     const parsed = registerSchema.safeParse({
       fullName,
       email,
@@ -62,6 +82,7 @@ export function RegisterPage() {
       country,
       password,
       confirmPassword,
+      accountType,
       referralCode,
       acceptTerms,
     });
@@ -78,6 +99,7 @@ export function RegisterPage() {
         phone: parsed.data.phone,
         country: parsed.data.country,
         password: parsed.data.password,
+        accountType,
         referralCode: parsed.data.referralCode,
         settings,
       });
@@ -85,11 +107,11 @@ export function RegisterPage() {
         try {
           await recordCoreConsent(auth.currentUser.uid, 'registration');
         } catch {
-          // Student will also be prompted by PolicyReacceptanceBanner if network interrupted
+          // Prompted by PolicyReacceptanceBanner if network interrupted
         }
       }
       pushToast('Account created. Check your email to verify your address.', 'success');
-      navigate('/dashboard', { replace: true });
+      navigate(getDefaultLandingRoute(accountType), { replace: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';
       if (msg.includes('auth/operation-not-allowed')) {
@@ -143,11 +165,44 @@ export function RegisterPage() {
       <div className="w-full max-w-lg bg-[#0D1726] border border-white/[0.09] rounded-2xl p-8">
         <div className="mb-6">
           <BrandLogo size="md" />
-          <h1 className="text-2xl font-bold text-[#F8FAFC] mt-5">Create Student Account</h1>
+          <h1 className="text-2xl font-bold text-[#F8FAFC] mt-5">Create Your Account</h1>
           <p className="text-sm text-[#94A3B8] mt-1">
             {settings.manualApprovalRequired
-              ? 'New registrations enter administrator review after email verification.'
-              : 'Verify your email address to start earning through assignments and videos.'}
+              ? 'Select your account type. New registrations enter review after email verification.'
+              : 'Choose how you want to use TASKPAY.COM and verify your email address.'}
+          </p>
+        </div>
+
+        {/* Account Type Selector (strictly non-privileged roles only) */}
+        <div className="mb-5">
+          <label className={labelClass}>Account type</label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { key: 'client', label: 'Client', desc: 'Post tasks & hire', open: portalSettings.clientApplicationsOpen },
+                { key: 'worker', label: 'Worker', desc: 'Bid & complete tasks', open: portalSettings.workerApplicationsOpen },
+                { key: 'student', label: 'Student', desc: 'Tasks & videos', open: true },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setAccountType(opt.key)}
+                className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                  accountType === opt.key
+                    ? 'border-[#00D98B] bg-[#00D98B]/10 text-[#F8FAFC]'
+                    : 'border-white/[0.09] bg-[#070E1A] text-[#94A3B8] hover:border-white/20'
+                } ${!opt.open ? 'opacity-50' : ''}`}
+              >
+                <p className="text-xs font-semibold">{opt.label}</p>
+                <p className="text-[11px] text-[#94A3B8] mt-0.5 leading-tight">
+                  {opt.open ? opt.desc : 'Paused'}
+                </p>
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-[#64748B] mt-2">
+            Agent and administrative roles are assigned exclusively by the Super Administrator after verification.
           </p>
         </div>
 

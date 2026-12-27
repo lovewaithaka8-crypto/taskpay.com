@@ -1,5 +1,8 @@
 export type UserRole =
   | 'student'
+  | 'client'
+  | 'worker'
+  | 'agent'
   | 'super_admin'
   | 'admin'
   | 'assignment_manager'
@@ -11,9 +14,18 @@ export type UserRole =
   | 'verification_officer'
   | 'compliance_officer';
 
-export type StaffRole = Exclude<UserRole, 'student'>;
+export type StaffRole = Exclude<UserRole, 'student' | 'client' | 'worker' | 'agent'>;
 
-export type AccountStatus = 'pending_approval' | 'active' | 'suspended';
+export type SelfSignupAccountType = 'student' | 'client' | 'worker';
+
+export type AccountStatus =
+  | 'pending_approval'
+  | 'pending_review'
+  | 'approved'
+  | 'active'
+  | 'rejected'
+  | 'restricted'
+  | 'suspended';
 
 export type AssignmentStatus = 'draft' | 'open' | 'paused' | 'closed' | 'archived';
 
@@ -92,9 +104,13 @@ export interface UserRecord {
   phone?: string;
   country?: string;
   role: UserRole;
+  accountType?: 'student' | 'client' | 'worker' | 'agent';
   permissions?: string[];
   invitedBy?: string;
   accountStatus: AccountStatus;
+  rejectionReason?: string;
+  restrictedReason?: string;
+  assignedAgentId?: string;
   emailVerified?: boolean;
   photoUrl?: string;
   workplaceActivated?: boolean;
@@ -862,5 +878,259 @@ export interface PaymentAuditLogRecord {
   details: string;
   createdAt: string;
 }
+
+export type MarketplaceTaskStatus =
+  | 'draft'
+  | 'published'
+  | 'open'
+  | 'proposal_pending'
+  | 'under_review'
+  | 'assigned'
+  | 'accepted'
+  | 'in_progress'
+  | 'submitted'
+  | 'under_client_review'
+  | 'under_admin_review'
+  | 'correction_requested'
+  | 'resubmitted'
+  | 'approved'
+  | 'completed'
+  | 'cancelled'
+  | 'disputed';
+
+export interface MarketplaceTask {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  instructions?: string;
+  budget: number;
+  currency: string;
+  deadline?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  clientId: string;
+  clientName?: string;
+  clientEmail?: string;
+  assignedWorkerId?: string;
+  assignedWorkerName?: string;
+  assignedWorkerEmail?: string;
+  acceptedProposalId?: string;
+  agreedAmount?: number;
+  status: MarketplaceTaskStatus;
+  proposalCount?: number;
+  startedAt?: string;
+  submittedAt?: string;
+  reviewWindowEndsAt?: string;
+  completedAt?: string;
+  submissionNotes?: string;
+  submissionFileUrl?: string;
+  submissionFileName?: string;
+  correctionNotes?: string;
+  cancellationReason?: string;
+  disputeReason?: string;
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+
+export interface TaskProposal {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  clientId: string;
+  workerId: string;
+  workerName: string;
+  workerEmail?: string;
+  proposedAmount: number;
+  currency: string;
+  estimatedDelivery: string;
+  coverMessage: string;
+  status: ProposalStatus;
+  clientFeedback?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ConnectConversation {
+  id: string;
+  subject: string;
+  category: 'task' | 'support' | 'agent' | 'admin' | 'general';
+  taskId?: string;
+  participantIds: string[];
+  participantNames: Record<string, string>;
+  participantRoles?: Record<string, string>;
+  lastMessagePreview?: string;
+  lastMessageAt?: string;
+  lastSenderId?: string;
+  unreadBy?: string[];
+  flagged?: boolean;
+  flagReason?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ConnectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: string;
+  body: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  createdAt: string;
+}
+
+export interface ApplicationPortalSettings {
+  registrationOpen: boolean;
+  clientApplicationsOpen: boolean;
+  workerApplicationsOpen: boolean;
+  agentApplicationsOpen: boolean;
+  activationRequired: boolean;
+  activationFeeKes: number;
+  withdrawalChargePercent: number;
+  platformCommissionPercent: number;
+  adminReviewWindowMinutes: number;
+  websiteName: string;
+  tagline: string;
+  logoUrl: string;
+  faviconUrl: string;
+  homepageBackgroundUrl: string;
+  dashboardWallpaperUrl: string;
+  brandAccentPrimary: string;
+  brandAccentSecondary: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  whatsappSupportNumber: string;
+  supportEmail: string;
+  footerNote: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type EmailDeliveryStatus =
+  | 'queued'
+  | 'processing'
+  | 'sent_to_provider'
+  | 'delivered'
+  | 'bounced'
+  | 'failed'
+  | 'retry_scheduled'
+  | 'skipped_preference'
+  | 'skipped_disabled';
+
+export interface EmailNotificationRecord {
+  id: string;
+  eventId: string;
+  eventType: string;
+  category: 'task' | 'submission' | 'payment' | 'account' | 'client' | 'admin';
+  userId?: string;
+  recipientEmail: string;
+  recipientName?: string;
+  subject: string;
+  status: EmailDeliveryStatus;
+  attempts: number;
+  maxRetries?: number;
+  provider: string;
+  providerMessageId?: string;
+  lastError?: string;
+  lastWebhookEvent?: string;
+  nextRetryAt?: string | null;
+  sentAt?: string;
+  deliveredAt?: string;
+  entityId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface EmailDeliveryLogRecord {
+  id: string;
+  eventId: string;
+  eventType: string;
+  recipientEmail: string;
+  status: EmailDeliveryStatus;
+  attempt: number;
+  provider: string;
+  providerMessageId?: string;
+  httpStatus?: number | null;
+  error?: string;
+  source: 'engine' | 'retry_worker' | 'admin_retry' | 'webhook' | 'test';
+  createdAt: string;
+}
+
+export interface EmailTemplateCatalogEntry {
+  eventType: string;
+  category: 'task' | 'submission' | 'payment' | 'account' | 'client' | 'admin';
+  categoryLabel: string;
+  label: string;
+  description: string;
+  mandatory: boolean;
+  preferenceKey: 'mandatory' | 'taskUpdates' | 'platformUpdates' | 'marketingAnnouncements';
+  audience: 'user' | 'client' | 'worker' | 'admin';
+  defaultSubject: string;
+  defaultHeading: string;
+  defaultBody: string;
+  defaultCtaLabel: string;
+  defaultCtaPath: string;
+}
+
+export interface EmailTemplateRecord {
+  id: string;
+  eventType: string;
+  category: string;
+  label: string;
+  subject: string;
+  heading: string;
+  body: string;
+  ctaLabel: string;
+  ctaPath: string;
+  active: boolean;
+  mandatory: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface EmailPreferencesRecord {
+  userId: string;
+  transactionalEmails: true;
+  securityAlerts: true;
+  paymentNotifications: true;
+  taskUpdates: boolean;
+  platformUpdates: boolean;
+  marketingAnnouncements: boolean;
+  updatedAt: string;
+}
+
+export interface EmailSystemSettingsRecord {
+  senderName: string;
+  senderEmail: string;
+  supportEmail: string;
+  autoNotificationsEnabled: boolean;
+  maxRetries: number;
+  retryBaseMinutes: number;
+  adminAlertEmails: string[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface EmailProviderStatusRecord {
+  provider: 'resend';
+  resendApiKeyConfigured: boolean;
+  resendFromEmailConfigured: boolean;
+  resendWebhookSecretConfigured: boolean;
+  firebaseAdminFirestoreConfigured: boolean;
+  appBaseUrlConfigured: boolean;
+  appBaseUrl: string;
+  effectiveSenderEmail: string;
+  missingEnvVars: string[];
+  readyToSend: boolean;
+  readyForWebhooks: boolean;
+}
+
+
 
 

@@ -291,6 +291,64 @@ function missingConfigResponse(missingEnvVars: string[], message: string): HttpR
   };
 }
 
+async function emitPaymentEmailSafe(
+  db: Firestore,
+  params: {
+    eventType:
+      | 'payment.activation_initiated'
+      | 'payment.activation_successful'
+      | 'payment.activation_failed'
+      | 'payment.verified'
+      | 'payment.wallet_debited'
+      | 'payment.withdrawal_submitted'
+      | 'payment.withdrawal_approved'
+      | 'payment.withdrawal_rejected'
+      | 'payment.withdrawal_processing'
+      | 'payment.withdrawal_completed'
+      | 'payment.withdrawal_failed'
+      | 'payment.reversal_refund_processed';
+    entityId: string;
+    recipientEmail: string;
+    recipientName: string;
+    userId?: string;
+    discriminator?: string;
+    variables?: Record<string, string | number | undefined | null>;
+    metadata?: Array<{ label: string; value: string }>;
+  }
+) {
+  if (!params.recipientEmail) return;
+  try {
+    const { enqueueAndSendEmail } = await import('./emailCore.js');
+    await enqueueAndSendEmail(
+      {
+        ...params,
+        forceBypassPreference: true,
+      },
+      db
+    );
+  } catch (err) {
+    console.error('[TASKPAY Email Hook]', err instanceof Error ? err.message : 'unknown');
+  }
+}
+
+async function emitAdminPaymentAlertEmailSafe(
+  db: Firestore,
+  params: {
+    eventType: 'admin.withdrawal_awaiting_approval' | 'admin.payment_verification_issue';
+    entityId: string;
+    discriminator?: string;
+    variables?: Record<string, string | number | undefined | null>;
+    metadata?: Array<{ label: string; value: string }>;
+  }
+) {
+  try {
+    const { notifyAdminsByEmail } = await import('./emailCore.js');
+    await notifyAdminsByEmail({ db, ...params });
+  } catch (err) {
+    console.error('[TASKPAY Admin Email Hook]', err instanceof Error ? err.message : 'unknown');
+  }
+}
+
 /**
  * GET /api/payments/status
  * Public callers get safe fee/charge config only. Authenticated finance/admin gets env checklist.
@@ -475,6 +533,21 @@ export async function handleInitializeActivation(
     details: `Initialized KSh ${amountKes} workplace activation checkout for ${normalizedPhone}.`,
   });
 
+  await emitPaymentEmailSafe(db, {
+    eventType: 'payment.activation_initiated',
+    entityId: reference,
+    userId: actor.uid,
+    recipientEmail: actor.email,
+    recipientName: actor.name || String(userSnap.data()?.['fullName'] || 'Member'),
+    variables: { amount: `KES ${amountKes}`, reference },
+    metadata: [
+      { label: 'Reference', value: reference },
+      { label: 'Amount', value: `KES ${amountKes}` },
+      { label: 'Phone', value: normalizedPhone },
+      { label: 'Status', value: 'Pending Checkout' },
+    ],
+  });
+
   return {
     status: 200,
     body: {
@@ -567,6 +640,28 @@ async function finalizeVerifiedActivation(params: {
       amountKes: Number(actData['amountKes'] || 0),
       details: `[${source}] ${check.reason || 'Rejected'}`,
     });
+    if (actData['status'] !== 'success') {
+      await emitPaymentEmailSafe(db, {
+        eventType: 'payment.activation_failed',
+        entityId: reference,
+        userId: recordUserId,
+        recipientEmail: String(actData['userEmail'] || ''),
+        recipientName: String(actData['userName'] || 'Member'),
+        discriminator: newStatus,
+        variables: { reference, reason: check.reason || 'Verification mismatch.' },
+        metadata: [
+          { label: 'Reference', value: reference },
+          { label: 'Amount', value: `KES ${Number(actData['amountKes'] || 0)}` },
+          { label: 'Status', value: newStatus },
+        ],
+      });
+      await emitAdminPaymentAlertEmailSafe(db, {
+        eventType: 'admin.payment_verification_issue',
+        entityId: reference,
+        discriminator: newStatus,
+        variables: { reference, details: `[${source}] ${check.reason || 'Activation verification failed'}` },
+      });
+    }
     return {
       status: 400,
       body: {
@@ -668,6 +763,24 @@ async function finalizeVerifiedActivation(params: {
       tx,
     });
   });
+
+  if (!alreadyProcessed) {
+    const actAmountKes = Number(actData['amountKes'] || 0);
+    await emitPaymentEmailSafe(db, {
+      eventType: 'payment.activation_successful',
+      entityId: reference,
+      userId: recordUserId,
+      recipientEmail: String(actData['userEmail'] || ''),
+      recipientName: String(actData['userName'] || 'Member'),
+      variables: { amount: `KES ${actAmountKes}`, reference },
+      metadata: [
+        { label: 'Reference', value: reference },
+        { label: 'Amount Paid', value: `KES ${actAmountKes}` },
+        { label: 'Verified Source', value: source },
+        { label: 'Workplace Status', value: 'Active & Unlocked' },
+      ],
+    });
+  }
 
   return {
     status: 200,
@@ -988,6 +1101,41 @@ export async function handleRequestWithdrawal(
     return { status: 500, body: { error: 'Unable to record withdrawal request.' } };
   }
 
+  await emitPaymentEmailSafe(db, {
+    eventType: 'payment.withdrawal_submitted',
+    entityId: reference,
+    userId: actor.uid,
+    recipientEmail: actor.email,
+    recipientName: actor.name || accountName || 'Member',
+    variables: {
+      reference,
+      amount: `KES ${breakdown.requestedAmount}`,
+      charge: `KES ${breakdown.chargeAmount} (${breakdown.chargePercent}%)`,
+      netAmount: `KES ${breakdown.payableAmount}`,
+    },
+    metadata: [
+      { label: 'Reference', value: reference },
+      { label: 'Requested Amount', value: `KES ${breakdown.requestedAmount}` },
+      { label: 'Transaction Charge', value: `KES ${breakdown.chargeAmount} (${breakdown.chargePercent}%)` },
+      { label: 'Net Payable', value: `KES ${breakdown.payableAmount}` },
+      { label: 'Channel', value: payoutChannel.toUpperCase() },
+    ],
+  });
+  await emitAdminPaymentAlertEmailSafe(db, {
+    eventType: 'admin.withdrawal_awaiting_approval',
+    entityId: reference,
+    variables: {
+      reference,
+      amount: `KES ${breakdown.requestedAmount}`,
+      netAmount: `KES ${breakdown.payableAmount}`,
+    },
+    metadata: [
+      { label: 'User', value: actor.email },
+      { label: 'Requested', value: `KES ${breakdown.requestedAmount}` },
+      { label: 'Net Payable', value: `KES ${breakdown.payableAmount}` },
+    ],
+  });
+
   return {
     status: 201,
     body: {
@@ -1136,6 +1284,18 @@ export async function handleAdminReviewWithdrawal(
       actorId: actor.uid,
       actorEmail: actor.email,
     });
+    await emitPaymentEmailSafe(db, {
+      eventType: 'payment.withdrawal_rejected',
+      entityId: reference,
+      userId: String(wd['userId'] || ''),
+      recipientEmail: String(wd['userEmail'] || ''),
+      recipientName: String(wd['userName'] || 'Member'),
+      variables: {
+        reference,
+        amount: `KES ${Number(wd['requestedAmountKes'] || 0)}`,
+        reason: reason || 'Rejected by Super Admin.',
+      },
+    });
     return { status: 200, body: { reference, status: 'rejected', refundRestored: result.restored } };
   }
 
@@ -1162,6 +1322,18 @@ export async function handleAdminReviewWithdrawal(
       targetId: reference,
       amountKes: Number(wd['requestedAmountKes'] || 0),
       details: `Approved withdrawal of KSh ${wd['requestedAmountKes']} (payable KSh ${wd['payableAmountKes']}).`,
+    });
+    await emitPaymentEmailSafe(db, {
+      eventType: 'payment.withdrawal_approved',
+      entityId: reference,
+      userId: String(wd['userId'] || ''),
+      recipientEmail: String(wd['userEmail'] || ''),
+      recipientName: String(wd['userName'] || 'Member'),
+      variables: {
+        reference,
+        amount: `KES ${Number(wd['requestedAmountKes'] || 0)}`,
+        netAmount: `KES ${Number(wd['payableAmountKes'] || 0)}`,
+      },
     });
     return { status: 200, body: { reference, status: 'approved' } };
   }
@@ -1241,6 +1413,25 @@ export async function handleAdminReviewWithdrawal(
       actorId: actor.uid,
       actorEmail: actor.email,
     });
+    await emitPaymentEmailSafe(db, {
+      eventType: 'payment.withdrawal_failed',
+      entityId: reference,
+      userId: String(wd['userId'] || ''),
+      recipientEmail: String(wd['userEmail'] || ''),
+      recipientName: String(wd['userName'] || 'Member'),
+      discriminator: 'transfer_init_failed',
+      variables: {
+        reference,
+        amount: `KES ${Number(wd['requestedAmountKes'] || 0)}`,
+        reason: transferRes.message || 'Paystack transfer initiation failed.',
+      },
+    });
+    await emitAdminPaymentAlertEmailSafe(db, {
+      eventType: 'admin.payment_verification_issue',
+      entityId: reference,
+      discriminator: 'transfer_init_failed',
+      variables: { reference, details: transferRes.message || 'Paystack transfer initiation failed.' },
+    });
     return {
       status: transferRes.status || 502,
       body: {
@@ -1271,6 +1462,17 @@ export async function handleAdminReviewWithdrawal(
     targetId: reference,
     amountKes: Number(wd['payableAmountKes'] || 0),
     details: `Initiated Paystack transfer ${transferRes.data.transfer_code} for KSh ${wd['payableAmountKes']}.`,
+  });
+  await emitPaymentEmailSafe(db, {
+    eventType: 'payment.withdrawal_processing',
+    entityId: reference,
+    userId: String(wd['userId'] || ''),
+    recipientEmail: String(wd['userEmail'] || ''),
+    recipientName: String(wd['userName'] || 'Member'),
+    variables: {
+      reference,
+      netAmount: `KES ${Number(wd['payableAmountKes'] || 0)}`,
+    },
   });
 
   return {
@@ -1386,6 +1588,12 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
           message: `Paystack sent charge.success for ${rawReference}, but server re-verification failed. Review and retry manually in Admin Paystack.`,
           category: 'payment_alert',
         });
+        await emitAdminPaymentAlertEmailSafe(db, {
+          eventType: 'admin.payment_verification_issue',
+          entityId: rawReference,
+          discriminator: 'charge_success_reverify_failed',
+          variables: { reference: rawReference, details: verifyRes.message || 'Paystack verify failed during webhook.' },
+        });
         return;
       }
 
@@ -1462,6 +1670,19 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
               tx,
             });
           });
+          await emitPaymentEmailSafe(db, {
+            eventType: 'payment.withdrawal_completed',
+            entityId: baseWithdrawalRef,
+            userId: String(wd['userId'] || ''),
+            recipientEmail: String(wd['userEmail'] || ''),
+            recipientName: String(wd['userName'] || 'Member'),
+            variables: {
+              reference: baseWithdrawalRef,
+              amount: `KES ${Number(wd['requestedAmountKes'] || 0)}`,
+              charge: `KES ${Number(wd['chargeAmountKes'] || 0)}`,
+              netAmount: `KES ${Number(wd['payableAmountKes'] || 0)}`,
+            },
+          });
         } else {
           const reason = String(data['reason'] || `Paystack event ${eventType}`);
           const newStatus = eventType === 'transfer.reversed' ? 'reversed' : 'failed';
@@ -1477,6 +1698,25 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
             title: `Withdrawal Transfer ${newStatus === 'reversed' ? 'Reversed' : 'Failed'}`,
             message: `Transfer for ${baseWithdrawalRef} (${rawReference}) ${newStatus}. Reserved funds were automatically restored. Reason: ${reason}`,
             category: 'withdrawal',
+          });
+          await emitPaymentEmailSafe(db, {
+            eventType: 'payment.withdrawal_failed',
+            entityId: baseWithdrawalRef,
+            userId: String(wd['userId'] || ''),
+            recipientEmail: String(wd['userEmail'] || ''),
+            recipientName: String(wd['userName'] || 'Member'),
+            discriminator: newStatus,
+            variables: {
+              reference: baseWithdrawalRef,
+              amount: `KES ${Number(wd['requestedAmountKes'] || 0)}`,
+              reason,
+            },
+          });
+          await emitAdminPaymentAlertEmailSafe(db, {
+            eventType: 'admin.payment_verification_issue',
+            entityId: baseWithdrawalRef,
+            discriminator: newStatus,
+            variables: { reference: baseWithdrawalRef, details: `Transfer ${newStatus}: ${reason}` },
           });
         }
       } else {
@@ -1540,12 +1780,38 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
         details: `Paystack reported ${eventType} for ${refundRef || 'unknown reference'}.`,
       });
 
+      if (isValidPaymentReference(refundRef)) {
+        const txSnapForEmail = await db.collection('transactions').doc(refundRef).get();
+        if (txSnapForEmail.exists) {
+          const txD = txSnapForEmail.data() || {};
+          await emitPaymentEmailSafe(db, {
+            eventType: 'payment.reversal_refund_processed',
+            entityId: refundRef,
+            userId: String(txD['userId'] || ''),
+            recipientEmail: String(txD['userEmail'] || ''),
+            recipientName: 'TASKPAY Member',
+            discriminator: eventType,
+            variables: {
+              reference: refundRef,
+              amount: `KES ${amountKes}`,
+              details: `Provider reported ${eventType} (Refund ID: ${refundId}).`,
+            },
+          });
+        }
+      }
+
       if (eventType === 'refund.failed') {
         await notifyAdminsOfPaymentAlert(db, {
           eventId,
           title: 'Paystack Refund Failed',
           message: `Refund ${refundId} for reference ${refundRef || 'unknown'} failed (KSh ${amountKes}). Please review in Paystack and Admin Paystack.`,
           category: 'refund',
+        });
+        await emitAdminPaymentAlertEmailSafe(db, {
+          eventType: 'admin.payment_verification_issue',
+          entityId: refundId,
+          discriminator: 'refund_failed',
+          variables: { reference: refundRef || refundId, details: `Refund failed for KES ${amountKes}.` },
         });
       }
 

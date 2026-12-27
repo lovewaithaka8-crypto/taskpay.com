@@ -12,7 +12,11 @@
         "country": { "type": "string", "maxLength": 80 },
         "role": {
           "type": "string",
-          "enum": ["student", "super_admin", "admin", "assignment_reviewer", "video_reviewer", "finance_officer", "support_agent"]
+          "enum": ["student", "client", "worker", "agent", "super_admin", "admin", "assignment_manager", "assignment_reviewer", "video_campaign_manager", "video_reviewer", "finance_officer", "support_agent", "verification_officer", "compliance_officer"]
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["student", "client", "worker", "agent"]
         },
         "permissions": {
           "type": "array",
@@ -21,8 +25,11 @@
         "invitedBy": { "type": "string", "maxLength": 128 },
         "accountStatus": {
           "type": "string",
-          "enum": ["pending_approval", "active", "suspended"]
+          "enum": ["pending_approval", "pending_review", "approved", "active", "rejected", "restricted", "suspended"]
         },
+        "rejectionReason": { "type": "string", "maxLength": 600 },
+        "restrictedReason": { "type": "string", "maxLength": 600 },
+        "assignedAgentId": { "type": "string", "maxLength": 128 },
         "emailVerified": { "type": "boolean" },
         "photoUrl": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -540,6 +547,164 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorId", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "MarketplaceTask": {
+      "title": "MarketplaceTask",
+      "description": "Unified client/worker marketplace task supporting proposals, assignment, 90-min admin review window, corrections, and completion.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string" },
+        "description": { "type": "string", "maxLength": 5000 },
+        "budget": { "type": "number" },
+        "currency": { "type": "string" },
+        "clientId": { "type": "string" },
+        "assignedWorkerId": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "description", "budget", "currency", "clientId", "status", "createdAt"]
+    },
+    "TaskProposal": {
+      "title": "TaskProposal",
+      "description": "Worker proposal submitted on an open marketplace task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "workerId": { "type": "string" },
+        "proposedAmount": { "type": "number" },
+        "currency": { "type": "string" },
+        "estimatedDelivery": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "clientId", "workerId", "proposedAmount", "status", "createdAt"]
+    },
+    "ConnectConversation": {
+      "title": "ConnectConversation",
+      "description": "TASKPAY CONNECT real-time conversation strictly scoped to participantIds or admins.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string" },
+        "participantIds": { "type": "array", "items": { "type": "string" } },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "participantIds", "createdBy", "createdAt"]
+    },
+    "ConnectMessage": {
+      "title": "ConnectMessage",
+      "description": "Message inside a TASKPAY CONNECT conversation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "body": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderId", "body", "createdAt"]
+    },
+    "EmailNotification": {
+      "title": "EmailNotification",
+      "description": "Server-authoritative automated email notification record with truthful provider delivery status.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "category": { "type": "string", "enum": ["task", "submission", "payment", "account", "client", "admin"] },
+        "userId": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "subject": { "type": "string" },
+        "status": { "type": "string", "enum": ["queued", "processing", "sent_to_provider", "delivered", "bounced", "failed", "retry_scheduled", "skipped_preference", "skipped_disabled"] },
+        "attempts": { "type": "number" },
+        "provider": { "type": "string" },
+        "providerMessageId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventType", "category", "recipientEmail", "subject", "status", "provider", "createdAt"]
+    },
+    "EmailQueueItem": {
+      "title": "EmailQueueItem",
+      "description": "Server-only queue item storing rendered email content and exponential retry schedule.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "attempts": { "type": "number" },
+        "maxRetries": { "type": "number" },
+        "nextRetryAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventType", "recipientEmail", "status", "createdAt"]
+    },
+    "EmailDeliveryLog": {
+      "title": "EmailDeliveryLog",
+      "description": "Immutable delivery attempt and verified webhook event log.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "attempt": { "type": "number" },
+        "provider": { "type": "string" },
+        "source": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventType", "recipientEmail", "status", "attempt", "provider", "source", "createdAt"]
+    },
+    "EmailTemplate": {
+      "title": "EmailTemplate",
+      "description": "Customizable override for an automated TASKPAY email template.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "heading": { "type": "string" },
+        "body": { "type": "string" },
+        "ctaLabel": { "type": "string" },
+        "ctaPath": { "type": "string" },
+        "active": { "type": "boolean" },
+        "mandatory": { "type": "boolean" }
+      },
+      "required": ["eventType", "subject", "heading", "body", "active"]
+    },
+    "EmailPreferences": {
+      "title": "EmailPreferences",
+      "description": "User email preference settings with mandatory security, transactional, and payment emails locked enabled.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "transactionalEmails": { "type": "boolean" },
+        "securityAlerts": { "type": "boolean" },
+        "paymentNotifications": { "type": "boolean" },
+        "taskUpdates": { "type": "boolean" },
+        "platformUpdates": { "type": "boolean" },
+        "marketingAnnouncements": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "transactionalEmails", "securityAlerts", "paymentNotifications", "taskUpdates", "platformUpdates", "marketingAnnouncements", "updatedAt"]
+    },
+    "EmailSystemSettings": {
+      "title": "EmailSystemSettings",
+      "description": "Global non-secret email notification engine configuration (no API keys or secrets).",
+      "type": "object",
+      "properties": {
+        "senderName": { "type": "string" },
+        "senderEmail": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "autoNotificationsEnabled": { "type": "boolean" },
+        "maxRetries": { "type": "number" },
+        "retryBaseMinutes": { "type": "number" },
+        "adminAlertEmails": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["senderName", "autoNotificationsEnabled", "maxRetries", "retryBaseMinutes"]
     }
   },
   "firestore": {
@@ -560,7 +725,7 @@
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User and broadcast notifications" },
     "/supportTickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Support tickets" },
     "/supportMessages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Messages inside support tickets" },
-    "/platformSettings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSetting" }, "description": "Platform settings, branding, legal docs, and email templates" },
+    "/platformSettings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSetting" }, "description": "Platform settings, branding, portal toggles, legal docs, and email templates" },
     "/staffInvitations/{invitationId}": { "schema": { "$ref": "#/entities/StaffInvitation" }, "description": "Pending staff invitations" },
     "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs" },
     "/testimonials/{testimonialId}": { "schema": { "$ref": "#/entities/Testimonial" }, "description": "Real approved student testimonials" },
@@ -570,7 +735,17 @@
     "/withdrawalRequests/{reference}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Paystack KES withdrawal requests with 25% charge" },
     "/walletLedger/{entryId}": { "schema": { "$ref": "#/entities/WalletLedgerEntry" }, "description": "Immutable server-written KES ledger entries" },
     "/paymentWebhookEvents/{eventId}": { "schema": { "$ref": "#/entities/PaymentWebhookEvent" }, "description": "Verified Paystack webhook events and idempotency records" },
-    "/paymentAuditLogs/{logId}": { "schema": { "$ref": "#/entities/PaymentAuditLog" }, "description": "Immutable Paystack payment audit trail" }
+    "/paymentAuditLogs/{logId}": { "schema": { "$ref": "#/entities/PaymentAuditLog" }, "description": "Immutable Paystack payment audit trail" },
+    "/marketplaceTasks/{taskId}": { "schema": { "$ref": "#/entities/MarketplaceTask" }, "description": "Unified client/worker marketplace tasks" },
+    "/taskProposals/{proposalId}": { "schema": { "$ref": "#/entities/TaskProposal" }, "description": "Worker proposals on marketplace tasks" },
+    "/connectConversations/{convId}": { "schema": { "$ref": "#/entities/ConnectConversation" }, "description": "TASKPAY CONNECT conversations" },
+    "/connectMessages/{msgId}": { "schema": { "$ref": "#/entities/ConnectMessage" }, "description": "TASKPAY CONNECT messages" },
+    "/emailNotifications/{eventId}": { "schema": { "$ref": "#/entities/EmailNotification" }, "description": "Automated email notification records" },
+    "/emailQueue/{eventId}": { "schema": { "$ref": "#/entities/EmailQueueItem" }, "description": "Email retry and dispatch queue" },
+    "/emailDeliveryLogs/{logId}": { "schema": { "$ref": "#/entities/EmailDeliveryLog" }, "description": "Immutable email delivery and webhook logs" },
+    "/emailTemplates/{templateId}": { "schema": { "$ref": "#/entities/EmailTemplate" }, "description": "Automated email template overrides" },
+    "/emailPreferences/{userId}": { "schema": { "$ref": "#/entities/EmailPreferences" }, "description": "User email notification preferences" },
+    "/emailSystemSettings/{settingId}": { "schema": { "$ref": "#/entities/EmailSystemSettings" }, "description": "Global non-secret email notification settings" }
   }
 }
 

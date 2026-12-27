@@ -8,8 +8,10 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
-  const { settings } = usePlatform();
-  const hasCustomLogo = settings.logoUrl && isValidSafeUrl(settings.logoUrl);
+  const { settings, portalSettings } = usePlatform();
+  const logoUrl = portalSettings.logoUrl || settings.logoUrl;
+  const siteName = portalSettings.websiteName || settings.siteName || 'TASKPAY.COM';
+  const hasCustomLogo = logoUrl && isValidSafeUrl(logoUrl);
 
   const iconSize = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-10 w-10' : 'h-8 w-8';
   const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg';
@@ -18,8 +20,8 @@ export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
     <span className={`inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 ${className}`}>
       {hasCustomLogo ? (
         <img
-          src={settings.logoUrl}
-          alt={settings.siteName || 'TASKPAY.COM'}
+          src={logoUrl}
+          alt={siteName}
           referrerPolicy="no-referrer"
           className={`${iconSize} rounded-lg object-contain bg-[#0D1726] p-0.5`}
         />
@@ -58,9 +60,9 @@ export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
       <span
         className={`font-heading font-bold tracking-tight text-[#F8FAFC] ${textSize}`}
       >
-        {(settings.siteName || 'TASKPAY.COM').replace(/\.COM$/i, '')}
+        {siteName.replace(/\.COM$/i, '')}
         <span className="text-[#00D98B]">
-          {/\.COM$/i.test(settings.siteName || 'TASKPAY.COM') ? '.COM' : ''}
+          {/\.COM$/i.test(siteName) ? '.COM' : ''}
         </span>
       </span>
     </span>
