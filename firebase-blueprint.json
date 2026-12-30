@@ -1732,7 +1732,7 @@
     },
     "MarketplaceTask": {
       "title": "MarketplaceTask",
-      "description": "Unified client/worker marketplace task supporting proposals, assignment, 90-min admin review window, corrections, and completion.",
+      "description": "Unified client/worker marketplace task supporting proposals, assignment, versioned submissions, 90-min admin review window, corrections, disputes, and server-side payout completion.",
       "type": "object",
       "properties": {
         "title": {
@@ -1746,7 +1746,17 @@
           "type": "string",
           "maxLength": 5000
         },
+        "requiredSkills": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "workersRequired": {
+          "type": "number"
+        },
         "budget": {
+          "type": "number"
+        },
+        "agreedAmount": {
           "type": "number"
         },
         "currency": {
@@ -1758,10 +1768,49 @@
         "assignedWorkerId": {
           "type": "string"
         },
+        "acceptedProposalId": {
+          "type": "string"
+        },
+        "submissionVersion": {
+          "type": "number"
+        },
+        "rewardCredited": {
+          "type": "boolean"
+        },
+        "completedTxId": {
+          "type": "string"
+        },
+        "platformFeeAmount": {
+          "type": "number"
+        },
+        "workerNetAmount": {
+          "type": "number"
+        },
+        "disputeReason": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "disputedBy": {
+          "type": "string"
+        },
+        "disputedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clientReviewId": {
+          "type": "string"
+        },
+        "workerReviewId": {
+          "type": "string"
+        },
         "status": {
           "type": "string"
         },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
@@ -1800,16 +1849,29 @@
         "estimatedDelivery": {
           "type": "string"
         },
+        "coverMessage": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "clientFeedback": {
+          "type": "string",
+          "maxLength": 1000
+        },
         "status": {
           "type": "string",
           "enum": [
             "pending",
+            "under_review",
             "accepted",
             "rejected",
             "withdrawn"
           ]
         },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
@@ -1820,6 +1882,74 @@
         "workerId",
         "proposedAmount",
         "status",
+        "createdAt"
+      ]
+    },
+    "TaskSubmission": {
+      "title": "TaskSubmission",
+      "description": "Versioned deliverable submission uploaded by the assigned worker for a marketplace task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string", "maxLength": 180 },
+        "clientId": { "type": "string" },
+        "workerId": { "type": "string" },
+        "workerName": { "type": "string", "maxLength": 120 },
+        "version": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 3000 },
+        "fileUrl": { "type": "string", "maxLength": 1000 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "resubmitted",
+            "correction_requested",
+            "approved"
+          ]
+        },
+        "reviewerFeedback": { "type": "string", "maxLength": 1500 },
+        "reviewedBy": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "taskId",
+        "clientId",
+        "workerId",
+        "version",
+        "notes",
+        "status",
+        "createdAt"
+      ]
+    },
+    "MarketplaceReview": {
+      "title": "MarketplaceReview",
+      "description": "Immutable post-completion rating and review left by either the client or assigned worker on a completed marketplace task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string", "maxLength": 180 },
+        "reviewerId": { "type": "string" },
+        "reviewerName": { "type": "string", "maxLength": 120 },
+        "reviewerRole": {
+          "type": "string",
+          "enum": ["client", "worker"]
+        },
+        "revieweeId": { "type": "string" },
+        "revieweeName": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "taskId",
+        "reviewerId",
+        "reviewerRole",
+        "revieweeId",
+        "rating",
+        "comment",
         "createdAt"
       ]
     },
@@ -3122,6 +3252,18 @@
         "$ref": "#/entities/TaskProposal"
       },
       "description": "Worker proposals on marketplace tasks"
+    },
+    "/taskSubmissions/{submissionId}": {
+      "schema": {
+        "$ref": "#/entities/TaskSubmission"
+      },
+      "description": "Versioned worker deliverables on marketplace tasks"
+    },
+    "/marketplaceReviews/{reviewId}": {
+      "schema": {
+        "$ref": "#/entities/MarketplaceReview"
+      },
+      "description": "Post-completion client and worker reviews on marketplace tasks"
     },
     "/connectConversations/{convId}": {
       "schema": {

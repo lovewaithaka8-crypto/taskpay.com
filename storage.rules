@@ -10,7 +10,7 @@ service firebase.storage {
     }
 
     function isAllowedDocument() {
-      return request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|image/jpeg|image/png|image/webp');
+      return request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|application/vnd.ms-excel|application/vnd.openxmlformats-officedocument.spreadsheetml.sheet|application/zip|application/x-zip-compressed|image/jpeg|image/png|image/webp');
     }
 
     function isAllowedMedia() {
@@ -33,6 +33,12 @@ service firebase.storage {
     match /submissions/{studentId}/{assignmentId}/{fileName} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() && request.auth.uid == studentId && isValidFileSize(15) && isAllowedDocument();
+    }
+
+    // Marketplace task briefs, worker deliverable versions, and connect attachments
+    match /marketplace/{scope}/{entityId}/{fileName} {
+      allow read: if isSignedIn() && scope in ['tasks', 'submissions', 'connect'];
+      allow write: if isSignedIn() && scope in ['tasks', 'submissions', 'connect'] && isValidFileSize(15) && isAllowedDocument();
     }
 
     // Video campaign media files

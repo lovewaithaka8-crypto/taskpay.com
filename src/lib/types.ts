@@ -1014,6 +1014,8 @@ export interface MarketplaceTask {
   category: string;
   description: string;
   instructions?: string;
+  requiredSkills?: string[];
+  workersRequired?: number;
   budget: number;
   currency: string;
   deadline?: string;
@@ -1029,6 +1031,11 @@ export interface MarketplaceTask {
   agreedAmount?: number;
   status: MarketplaceTaskStatus;
   proposalCount?: number;
+  submissionVersion?: number;
+  rewardCredited?: boolean;
+  completedTxId?: string;
+  platformFeeAmount?: number;
+  workerNetAmount?: number;
   startedAt?: string;
   submittedAt?: string;
   reviewWindowEndsAt?: string;
@@ -1039,12 +1046,16 @@ export interface MarketplaceTask {
   correctionNotes?: string;
   cancellationReason?: string;
   disputeReason?: string;
+  disputedBy?: string;
+  disputedAt?: string;
   adminNotes?: string;
+  clientReviewId?: string;
+  workerReviewId?: string;
   createdAt: string;
   updatedAt?: string;
 }
 
-export type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+export type ProposalStatus = 'pending' | 'under_review' | 'accepted' | 'rejected' | 'withdrawn';
 
 export interface TaskProposal {
   id: string;
@@ -1062,6 +1073,39 @@ export interface TaskProposal {
   clientFeedback?: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface TaskSubmissionRecord {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  clientId: string;
+  workerId: string;
+  workerName?: string;
+  version: number;
+  notes: string;
+  fileUrl?: string;
+  fileName?: string;
+  status: 'submitted' | 'resubmitted' | 'correction_requested' | 'approved';
+  reviewerFeedback?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface MarketplaceReview {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerRole: 'client' | 'worker';
+  revieweeId: string;
+  revieweeName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
 }
 
 export interface ConnectConversation {

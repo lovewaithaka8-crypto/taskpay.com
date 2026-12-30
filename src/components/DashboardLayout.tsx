@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BarChart3,
   Bell,
   Briefcase,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -18,15 +20,20 @@ import {
   MailCheck,
   Menu,
   MessageSquare,
+  Play,
   PlaySquare,
+  PlusCircle,
+  RotateCcw,
   Scale,
   ScrollText,
+  Send,
   Settings,
   ShieldCheck,
   Sliders,
   Star,
   Store,
   User,
+  UserCheck,
   UserCog,
   Users,
   Video,
@@ -71,38 +78,37 @@ const STUDENT_ITEMS: NavItem[] = [
 ];
 
 const CLIENT_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
-  { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-  { to: '/dashboard/security', label: 'My Account', icon: <ShieldCheck className="w-4 h-4" /> },
-  { to: '/client/post-task', label: 'Post a Task', icon: <Store className="w-4 h-4" /> },
-  { to: '/dashboard/browse-tasks', label: 'Browse Tasks', icon: <Briefcase className="w-4 h-4" /> },
-  { to: '/client/tasks', label: 'My Tasks', icon: <ClipboardCheck className="w-4 h-4" /> },
-  { to: '/dashboard/workplace', label: 'My Workplace', icon: <Sliders className="w-4 h-4" /> },
-  { to: '/dashboard/video-tasks', label: 'Video Assessments', icon: <Video className="w-4 h-4" /> },
-  { to: '/dashboard/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" />, end: true },
-  { to: '/dashboard/wallet?tab=deposit', label: 'Deposit Funds', icon: <CreditCard className="w-4 h-4" /> },
-  { to: '/dashboard/withdrawals', label: 'Withdraw Funds', icon: <ArrowLeftRight className="w-4 h-4" /> },
-  { to: '/dashboard/premium', label: 'Premium Membership', icon: <Star className="w-4 h-4" /> },
-  { to: '/dashboard/notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
-  { to: '/dashboard/complaints', label: 'Complaints & Support', icon: <LifeBuoy className="w-4 h-4" /> },
-  { to: '/dashboard/reviews', label: 'My Reviews', icon: <Star className="w-4 h-4" /> },
-  { to: '/dashboard/documents', label: 'Documents', icon: <FileText className="w-4 h-4" /> },
-  { to: '/dashboard/activity', label: 'Activity History', icon: <History className="w-4 h-4" /> },
-  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+  { to: '/client', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/client/post-task', label: 'Post a Job', icon: <PlusCircle className="w-4 h-4" /> },
+  { to: '/client/tasks', label: 'My Posted Jobs', icon: <Briefcase className="w-4 h-4" /> },
+  { to: '/client/proposals', label: 'Proposals Received', icon: <FileText className="w-4 h-4" /> },
+  { to: '/client/workers', label: 'Selected Workers', icon: <UserCheck className="w-4 h-4" /> },
+  { to: '/client/active', label: 'Active Projects', icon: <Play className="w-4 h-4" /> },
+  { to: '/client/work', label: 'Submitted Work', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/client/corrections', label: 'Corrections', icon: <RotateCcw className="w-4 h-4" /> },
+  { to: '/client/approved', label: 'Approved Work', icon: <CheckCircle2 className="w-4 h-4" /> },
+  { to: '/client/payments', label: 'Payments', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/connect', label: 'Messages', icon: <MessageSquare className="w-4 h-4" /> },
+  { to: '/client/reviews', label: 'Reviews', icon: <Star className="w-4 h-4" /> },
+  { to: '/client/disputes', label: 'Disputes', icon: <AlertTriangle className="w-4 h-4" /> },
+  { to: '/client/settings', label: 'Workplace Settings', icon: <Settings className="w-4 h-4" /> },
 ];
 
 const WORKER_ITEMS: NavItem[] = [
-  { to: '/worker', label: 'Worker Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
-  { to: '/worker/browse', label: 'Browse Tasks', icon: <Store className="w-4 h-4" /> },
+  { to: '/worker', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true },
+  { to: '/worker/browse', label: 'Available Jobs', icon: <Store className="w-4 h-4" /> },
   { to: '/worker/proposals', label: 'My Proposals', icon: <FileText className="w-4 h-4" /> },
-  { to: '/worker/active', label: 'Assigned Work', icon: <ClipboardCheck className="w-4 h-4" /> },
-  { to: '/connect', label: 'TASKPAY CONNECT', icon: <MessageSquare className="w-4 h-4" /> },
-  { to: '/dashboard/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" /> },
-  { to: '/dashboard/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
-  { to: '/dashboard/complaints', label: 'My Complaints', icon: <LifeBuoy className="w-4 h-4" /> },
-  { to: '/dashboard/support', label: 'Support Centre', icon: <LifeBuoy className="w-4 h-4" /> },
+  { to: '/worker/accepted', label: 'Accepted Jobs', icon: <CheckCircle2 className="w-4 h-4" /> },
+  { to: '/worker/to-start', label: 'Jobs to Start', icon: <Play className="w-4 h-4" /> },
+  { to: '/worker/active', label: 'Active Jobs', icon: <Briefcase className="w-4 h-4" /> },
+  { to: '/worker/submit', label: 'Submit Work', icon: <Send className="w-4 h-4" /> },
+  { to: '/worker/corrections', label: 'Corrections', icon: <RotateCcw className="w-4 h-4" /> },
+  { to: '/worker/completed', label: 'Completed Jobs', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/worker/earnings', label: 'My Earnings', icon: <BarChart3 className="w-4 h-4" /> },
+  { to: '/worker/wallet', label: 'My Wallet', icon: <Wallet className="w-4 h-4" /> },
+  { to: '/worker/withdrawals', label: 'Withdrawals', icon: <ArrowLeftRight className="w-4 h-4" /> },
+  { to: '/connect', label: 'Messages', icon: <MessageSquare className="w-4 h-4" /> },
   { to: '/dashboard/profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-  { to: '/dashboard/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
 ];
 
 const AGENT_ITEMS: NavItem[] = [
@@ -179,12 +185,12 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' | 'client'
     mode === 'admin'
       ? 'Control Centre'
       : mode === 'client'
-      ? 'Client Portal'
+      ? 'Client Workplace'
       : mode === 'worker'
-      ? 'Worker Portal'
+      ? 'Worker Workplace'
       : mode === 'agent'
-      ? 'Agent Portal'
-      : 'Client Portal';
+      ? 'Agent Workplace'
+      : 'Client Workplace';
 
   const hasWallpaper = portalSettings.dashboardWallpaperUrl && isValidSafeUrl(portalSettings.dashboardWallpaperUrl);
 
@@ -336,7 +342,7 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' | 'client'
           </div>
 
           <div className="flex items-center gap-5 shrink-0">
-            {mode === 'student' && wallet && (
+            {mode !== 'admin' && wallet && (
               <div className="hidden sm:block text-right">
                 <p className="text-[11px] text-[#94A3B8]">Available Balance</p>
                 <p className="text-sm font-bold text-[#00D98B] tabular-nums font-mono">

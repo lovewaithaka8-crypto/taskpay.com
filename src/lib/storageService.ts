@@ -13,10 +13,10 @@ export async function uploadValidatedDocument(
 ): Promise<{ url: string; name: string }> {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
   if (!ALLOWED_SUBMISSION_EXTENSIONS.includes(ext)) {
-    throw new Error(`Unsupported file type (.${ext}). Allowed: PDF, DOC, DOCX, JPG, PNG.`);
+    throw new Error(`Unsupported file type (.${ext}). Allowed: PDF, DOC, DOCX, XLS, XLSX, ZIP, JPG, PNG, WebP.`);
   }
   if (file.type && !ALLOWED_SUBMISSION_MIME_TYPES.includes(file.type)) {
-    throw new Error('File content type is not permitted. Upload PDF, DOC, DOCX, JPG, or PNG.');
+    throw new Error('File content type is not permitted. Upload PDF, DOC, DOCX, XLS, XLSX, ZIP, JPG, PNG, or WebP.');
   }
   if (file.size > maxSizeMb * 1024 * 1024) {
     throw new Error(`File exceeds the maximum upload limit of ${maxSizeMb} MB.`);

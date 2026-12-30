@@ -1255,14 +1255,20 @@ service cloud.firestore {
         incoming().status in ['draft', 'open', 'published'] &&
         incoming().budget is number && incoming().budget >= 0 && incoming().budget <= 10000000 &&
         isValidNonEmptyString(incoming().title, 180) &&
-        isValidNonEmptyString(incoming().description, 5000);
+        isValidNonEmptyString(incoming().description, 5000) &&
+        !('rewardCredited' in incoming() && incoming().rewardCredited == true) &&
+        !('completedTxId' in incoming());
       allow update: if isValidId(taskId) && isSignedIn() && (
         isAdmin() ||
         isAssignmentStaff() ||
         (
           existing().clientId == request.auth.uid &&
           incoming().clientId == existing().clientId &&
-          incoming().createdAt == existing().createdAt
+          incoming().createdAt == existing().createdAt &&
+          !incoming().diff(existing()).affectedKeys().hasAny([
+            'rewardCredited', 'completedTxId', 'platformFeeAmount', 'workerNetAmount'
+          ]) &&
+          !(existing().status in ['completed', 'cancelled'] && incoming().status != existing().status)
         ) ||
         (
           existing().assignedWorkerId == request.auth.uid &&
@@ -1271,13 +1277,17 @@ service cloud.firestore {
           incoming().budget == existing().budget &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'startedAt', 'submittedAt', 'reviewWindowEndsAt',
-            'submissionNotes', 'submissionFileUrl', 'submissionFileName', 'updatedAt'
+            'submissionNotes', 'submissionFileUrl', 'submissionFileName',
+            'submissionVersion', 'disputeReason', 'disputedBy', 'disputedAt',
+            'workerReviewId', 'updatedAt'
           ]) &&
-          incoming().status in ['accepted', 'in_progress', 'submitted', 'resubmitted', 'under_client_review', 'under_admin_review', 'disputed']
+          incoming().status in ['accepted', 'in_progress', 'submitted', 'resubmitted', 'under_client_review', 'under_admin_review', 'disputed', 'completed'] &&
+          (incoming().status != 'completed' || existing().status == 'completed')
         ) ||
         (
           existing().status in ['open', 'published', 'proposal_pending'] &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['proposalCount', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['proposalCount', 'status', 'updatedAt']) &&
+          incoming().status in ['open', 'published', 'proposal_pending']
         )
       );
       allow delete: if isValidId(taskId) && isAdmin();
@@ -1310,17 +1320,92 @@ service cloud.firestore {
           existing().workerId == request.auth.uid &&
           incoming().workerId == existing().workerId &&
           incoming().status == 'withdrawn' &&
+          existing().status in ['pending', 'under_review'] &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         ) ||
         (
           existing().clientId == request.auth.uid &&
           incoming().workerId == existing().workerId &&
           incoming().clientId == existing().clientId &&
-          incoming().status in ['accepted', 'rejected'] &&
+          incoming().status in ['under_review', 'accepted', 'rejected'] &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientFeedback', 'updatedAt'])
         )
       );
       allow delete: if isValidId(proposalId) && isAdmin();
+    }
+
+    // taskSubmissions (versioned deliverable history for marketplace tasks)
+    match /taskSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        isComplianceStaff() ||
+        existing().workerId == request.auth.uid ||
+        existing().clientId == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isAssignmentStaff() ||
+        isComplianceStaff() ||
+        (isSignedIn() && (
+          resource.data.workerId == request.auth.uid ||
+          resource.data.clientId == request.auth.uid
+        ));
+      allow create: if isValidId(submissionId) && isSignedIn() &&
+        incoming().workerId == request.auth.uid &&
+        incoming().taskId is string && incoming().taskId.size() <= 128 &&
+        incoming().version is number && incoming().version >= 1 && incoming().version <= 100 &&
+        incoming().status in ['submitted', 'resubmitted'] &&
+        exists(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)) &&
+        get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.assignedWorkerId == request.auth.uid &&
+        get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.clientId == incoming().clientId;
+      allow update: if isValidId(submissionId) && isSignedIn() && (
+        isAdmin() ||
+        isAssignmentStaff() ||
+        (
+          existing().clientId == request.auth.uid &&
+          incoming().workerId == existing().workerId &&
+          incoming().clientId == existing().clientId &&
+          incoming().taskId == existing().taskId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerFeedback', 'reviewedBy', 'reviewedAt', 'updatedAt']) &&
+          incoming().status in ['correction_requested', 'approved']
+        )
+      );
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    // marketplaceReviews (immutable post-completion reviews between client and assigned worker)
+    match /marketplaceReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isSignedIn() && (
+        isAdmin() ||
+        isSupportStaff() ||
+        isAssignmentStaff() ||
+        existing().reviewerId == request.auth.uid ||
+        existing().revieweeId == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isSupportStaff() ||
+        isAssignmentStaff() ||
+        (isSignedIn() && (
+          resource.data.reviewerId == request.auth.uid ||
+          resource.data.revieweeId == request.auth.uid
+        ));
+      allow create: if isValidId(reviewId) && isSignedIn() &&
+        incoming().reviewerId == request.auth.uid &&
+        incoming().reviewerRole in ['client', 'worker'] &&
+        incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+        incoming().comment is string && incoming().comment.size() >= 3 && incoming().comment.size() <= 1500 &&
+        incoming().reviewerId != incoming().revieweeId &&
+        exists(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)) &&
+        get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.status in ['approved', 'completed'] &&
+        (
+          (incoming().reviewerRole == 'client' &&
+            get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.clientId == request.auth.uid &&
+            get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.assignedWorkerId == incoming().revieweeId) ||
+          (incoming().reviewerRole == 'worker' &&
+            get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.assignedWorkerId == request.auth.uid &&
+            get(/databases/$(database)/documents/marketplaceTasks/$(incoming().taskId)).data.clientId == incoming().revieweeId)
+        );
+      allow update, delete: if isValidId(reviewId) && isAdmin();
     }
 
     // connectConversations (TASKPAY CONNECT — strictly participants or admins/super_admin)

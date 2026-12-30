@@ -12,10 +12,12 @@ import {
   History,
   LifeBuoy,
   Mail,
+  MessageSquare,
   PlaySquare,
   Scale,
   Shield,
   ShieldCheck,
+  Store,
   UserCheck,
   Users,
   Video,
@@ -56,6 +58,13 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
     title: 'Manage Assignments',
     description: 'Publish, pause, update deadlines, or archive task briefs.',
     icon: <Briefcase className="w-5 h-5 text-[#38BDF8]" />,
+    permission: 'manage_assignments',
+  },
+  {
+    to: '/staff/marketplace',
+    title: 'Job & Proposal Management',
+    description: 'Review client-posted jobs, worker proposals, versioned submissions, and disputes.',
+    icon: <Store className="w-5 h-5 text-[#00D98B]" />,
     permission: 'manage_assignments',
   },
   {
@@ -136,6 +145,13 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
     permission: 'manage_support',
   },
   {
+    to: '/staff/connect',
+    title: 'Messages (TASKPAY CONNECT)',
+    description: 'Job-scoped conversations and authorized client-worker support messaging.',
+    icon: <MessageSquare className="w-5 h-5 text-[#00D98B]" />,
+    permission: 'manage_support',
+  },
+  {
     to: '/staff/gmail',
     title: 'Gmail Control Centre',
     description: 'Official OAuth 2.0 mailbox, operational email templates, archive, and audit trail.',
@@ -186,6 +202,7 @@ export function StaffPortalHome() {
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState<{
     pendingSubmissions?: number;
+    pendingMarketplace?: number;
     pendingVideos?: number;
     pendingWithdrawals?: number;
     openTickets?: number;
@@ -209,6 +226,19 @@ export function StaffPortalHome() {
             )
           ).then((snap) => {
             nextCounts.pendingSubmissions = snap.size;
+          })
+        );
+      }
+
+      if (hasPermission('manage_assignments')) {
+        tasks.push(
+          getDocs(
+            query(
+              collection(db, 'marketplaceTasks'),
+              where('status', 'in', ['submitted', 'resubmitted', 'under_admin_review', 'disputed'])
+            )
+          ).then((snap) => {
+            nextCounts.pendingMarketplace = snap.size;
           })
         );
       }
@@ -363,6 +393,14 @@ export function StaffPortalHome() {
               value={loading ? '—' : counts.pendingSubmissions ?? 0}
               hint="Submitted or under review"
               accent="emerald"
+            />
+          )}
+          {hasPermission('manage_assignments') && (
+            <MetricBlock
+              label="Marketplace Review Queue"
+              value={loading ? '—' : counts.pendingMarketplace ?? 0}
+              hint="Submissions & disputes awaiting action"
+              accent="blue"
             />
           )}
           {hasPermission('review_videos') && (

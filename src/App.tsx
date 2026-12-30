@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { PlatformProvider } from './contexts/PlatformContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
@@ -95,6 +95,21 @@ import { ClientPortal } from './pages/client/ClientPortal';
 import { WorkerPortal } from './pages/worker/WorkerPortal';
 import { AgentPortal } from './pages/agent/AgentPortal';
 import { TaskpayConnectPage } from './pages/shared/TaskpayConnectPage';
+
+function RoleAwareConnectLayout() {
+  const { effectiveRole } = useAuth();
+  const mode =
+    effectiveRole === 'worker'
+      ? 'worker'
+      : effectiveRole === 'client'
+      ? 'client'
+      : effectiveRole === 'agent'
+      ? 'agent'
+      : effectiveRole === 'admin' || effectiveRole === 'super_admin'
+      ? 'admin'
+      : 'student';
+  return <DashboardLayout mode={mode} />;
+}
 
 export default function App() {
   return (
@@ -446,7 +461,15 @@ export default function App() {
                 <Route path="post-task" element={<ClientPortal />} />
                 <Route path="tasks" element={<ClientPortal />} />
                 <Route path="proposals" element={<ClientPortal />} />
+                <Route path="workers" element={<ClientPortal />} />
+                <Route path="active" element={<ClientPortal />} />
                 <Route path="work" element={<ClientPortal />} />
+                <Route path="corrections" element={<ClientPortal />} />
+                <Route path="approved" element={<ClientPortal />} />
+                <Route path="payments" element={<ClientPortal />} />
+                <Route path="reviews" element={<ClientPortal />} />
+                <Route path="disputes" element={<ClientPortal />} />
+                <Route path="settings" element={<ClientPortal />} />
               </Route>
 
               {/* Worker & Service Provider Portal */}
@@ -461,7 +484,15 @@ export default function App() {
                 <Route index element={<WorkerPortal />} />
                 <Route path="browse" element={<WorkerPortal />} />
                 <Route path="proposals" element={<WorkerPortal />} />
+                <Route path="accepted" element={<WorkerPortal />} />
+                <Route path="to-start" element={<WorkerPortal />} />
                 <Route path="active" element={<WorkerPortal />} />
+                <Route path="submit" element={<WorkerPortal />} />
+                <Route path="corrections" element={<WorkerPortal />} />
+                <Route path="completed" element={<WorkerPortal />} />
+                <Route path="earnings" element={<WorkerPortal />} />
+                <Route path="wallet" element={<WorkerPortal />} />
+                <Route path="withdrawals" element={<WorkerPortal />} />
               </Route>
 
               {/* Agent Portal */}
@@ -481,7 +512,7 @@ export default function App() {
                 path="/connect"
                 element={
                   <ProtectedRoute>
-                    <DashboardLayout mode="student" />
+                    <RoleAwareConnectLayout />
                   </ProtectedRoute>
                 }
               >

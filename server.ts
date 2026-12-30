@@ -47,6 +47,11 @@ import {
   handleProcessRetryQueue,
   handleResendWebhook,
 } from './server/emailCore.js';
+import {
+  handleAcceptProposal,
+  handleMarketplaceStatus,
+  handleReviewWork,
+} from './server/marketplaceCore.js';
 
 interface RawBodyRequest extends Request {
   rawBody?: Buffer;
@@ -307,6 +312,22 @@ async function startServer() {
       svixTimestamp: typeof svixTs === 'string' ? svixTs : undefined,
       svixSignature: typeof svixSig === 'string' ? svixSig : undefined,
     });
+    res.status(result.status).json(result.body);
+  });
+
+  // Marketplace lifecycle server routes (token-verified, atomic wallet credits)
+  app.get('/api/marketplace/status', async (_req: Request, res: Response) => {
+    const result = await handleMarketplaceStatus();
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/marketplace/accept-proposal', async (req: Request, res: Response) => {
+    const result = await handleAcceptProposal(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/marketplace/review-work', async (req: Request, res: Response) => {
+    const result = await handleReviewWork(req.headers.authorization, req.body);
     res.status(result.status).json(result.body);
   });
 

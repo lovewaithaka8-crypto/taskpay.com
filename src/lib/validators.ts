@@ -51,13 +51,18 @@ export function makeReferralCode(name: string, uid: string): string {
   return `TP${cleanName}${cleanUid}`;
 }
 
-export const ALLOWED_SUBMISSION_EXTENSIONS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
+export const ALLOWED_SUBMISSION_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'zip', 'jpg', 'jpeg', 'png', 'webp'];
 export const ALLOWED_SUBMISSION_MIME_TYPES = [
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/zip',
+  'application/x-zip-compressed',
   'image/jpeg',
   'image/png',
+  'image/webp',
 ];
 
 export const registerSchema = z

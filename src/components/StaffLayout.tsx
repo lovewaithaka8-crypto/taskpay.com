@@ -16,6 +16,7 @@ import {
   Mail,
   MailCheck,
   Menu,
+  MessageSquare,
   PlaySquare,
   Scale,
   Settings,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   Sliders,
   Star,
+  Store,
   UserCheck,
   Users,
   Video,
@@ -60,6 +62,12 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     to: '/staff/manage-assignments',
     label: 'Manage Assignments',
     icon: <Briefcase className="w-4 h-4" />,
+    requiredPermission: 'manage_assignments',
+  },
+  {
+    to: '/staff/marketplace',
+    label: 'Job & Proposal Reviews',
+    icon: <Store className="w-4 h-4" />,
     requiredPermission: 'manage_assignments',
   },
   {
@@ -156,6 +164,12 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     to: '/staff/support',
     label: 'Support Tickets',
     icon: <LifeBuoy className="w-4 h-4" />,
+    requiredPermission: 'manage_support',
+  },
+  {
+    to: '/staff/connect',
+    label: 'Messages',
+    icon: <MessageSquare className="w-4 h-4" />,
     requiredPermission: 'manage_support',
   },
   {
