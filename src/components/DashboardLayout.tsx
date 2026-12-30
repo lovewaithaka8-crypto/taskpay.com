@@ -125,7 +125,7 @@ const ADMIN_ITEMS: NavItem[] = [
   { to: '/admin', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true, requiredPermission: 'view_overview' },
   { to: '/admin/marketplace', label: 'Marketplace Tasks', icon: <Store className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
   { to: '/admin/clients', label: 'Client Management Centre', icon: <ShieldCheck className="w-4 h-4" />, requiredPermission: 'manage_students' },
-  { to: '/admin/onboarding', label: 'Onboarding & Compliance', icon: <UserCheck className="w-4 h-4" />, requiredPermission: 'manage_students' },
+  { to: '/admin/onboarding', label: 'Client Onboarding', icon: <UserCheck className="w-4 h-4" />, requiredPermission: 'manage_students' },
   { to: '/admin/students', label: 'Users & Clients', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_students' },
   { to: '/admin/assignments', label: 'Assignments', icon: <Briefcase className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
   { to: '/admin/submissions', label: 'Submissions', icon: <ClipboardCheck className="w-4 h-4" />, requiredPermission: 'review_submissions' },
@@ -174,7 +174,7 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' | 'client'
   const [mobileOpen, setMobileOpen] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState('');
 
-  if (mode !== 'admin' && !isStaff && !onboardingLoading && needsOnboarding) {
+  if (mode === 'client' && effectiveRole === 'client' && !onboardingLoading && needsOnboarding) {
     return (
       <Navigate
         to="/onboarding"

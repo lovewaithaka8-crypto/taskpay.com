@@ -35,6 +35,8 @@ const ACTIVE_STAFF_ROLES = new Set([
 export interface ServerOnboardingReport {
   uid: string;
   email: string;
+  role: string;
+  isClientRole: boolean;
   isStaff: boolean;
   adminDbVerified: boolean;
   onboardingEnabled: boolean;
@@ -52,20 +54,47 @@ export interface ServerOnboardingReport {
   canAccessWorkplace: boolean;
 }
 
-interface OnboardingGuardAllowed {
-  allowed: true;
-  report: ServerOnboardingReport;
+export interface OnboardingGuardResult {
+  allowed: boolean;
+  report?: ServerOnboardingReport;
+  status?: number;
+  body?: Record<string, unknown>;
 }
 
-interface OnboardingGuardDenied {
-  allowed: false;
-  status: number;
-  body: Record<string, unknown>;
+function makeBypassReport(params: {
+  actor: VerifiedActor;
+  role: string;
+  isStaff: boolean;
+  adminDbVerified: boolean;
+}): ServerOnboardingReport {
+  return {
+    uid: params.actor.uid,
+    email: params.actor.email,
+    role: params.role,
+    isClientRole: false,
+    isStaff: params.isStaff,
+    adminDbVerified: params.adminDbVerified,
+    onboardingEnabled: true,
+    emailVerified: params.actor.emailVerified,
+    emailVerificationRequired: false,
+    accountStatus: 'active',
+    accountStatusOk: true,
+    profileComplete: true,
+    missingProfileFields: [],
+    policiesComplete: true,
+    requiredPolicySlugs: [],
+    missingPolicySlugs: [],
+    manualApprovalRequired: false,
+    approvalComplete: true,
+    canAccessWorkplace: true,
+  };
 }
 
-export type OnboardingGuardResult = OnboardingGuardAllowed | OnboardingGuardDenied;
-
-function isFieldPresent(field: string, userDoc: Record<string, unknown>, studentDoc: Record<string, unknown>): boolean {
+function isFieldPresent(
+  field: string,
+  userDoc: Record<string, unknown>,
+  studentDoc: Record<string, unknown>
+): boolean {
   switch (field) {
     case 'fullName': {
       const val = String(userDoc['fullName'] || studentDoc['fullName'] || '').trim();
@@ -81,7 +110,7 @@ function isFieldPresent(field: string, userDoc: Record<string, unknown>, student
     }
     case 'accountType': {
       const val = String(userDoc['accountType'] || userDoc['role'] || '').trim();
-      return ['student', 'client', 'worker', 'agent'].includes(val);
+      return val === 'client';
     }
     default:
       return true;
@@ -107,62 +136,42 @@ async function isActiveStaffMember(db: Firestore, actor: VerifiedActor): Promise
 }
 
 /**
- * Evaluates and enforces mandatory client onboarding compliance on the backend.
- * Always enforces Firebase Auth emailVerified even when Admin Firestore credentials are absent.
+ * Evaluates and enforces mandatory onboarding EXCLUSIVELY for users whose
+ * authenticated and verified platform role is `client`.
+ * Workers, students, agents, staff, finance officers, support agents,
+ * assignment/video managers, reviewers, admins, and super admins ALWAYS bypass.
  */
 export async function checkClientOnboardingAccess(
   actor: VerifiedActor,
   db: Firestore | null
 ): Promise<OnboardingGuardResult> {
-  // Always enforce cryptographic Firebase ID token email verification
-  if (!actor.emailVerified) {
-    return {
-      allowed: false,
-      status: 403,
-      body: {
-        error: 'Please verify your email address before accessing workplace features.',
-        code: 'EMAIL_VERIFICATION_REQUIRED',
-      },
-    };
-  }
-
   // Bootstrap super admin bypass
   if (actor.email.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase()) {
     return {
       allowed: true,
-      report: {
-        uid: actor.uid,
-        email: actor.email,
+      report: makeBypassReport({
+        actor,
+        role: 'super_admin',
         isStaff: true,
         adminDbVerified: Boolean(db),
-        onboardingEnabled: true,
-        emailVerified: true,
-        emailVerificationRequired: true,
-        accountStatus: 'active',
-        accountStatusOk: true,
-        profileComplete: true,
-        missingProfileFields: [],
-        policiesComplete: true,
-        requiredPolicySlugs: [],
-        missingPolicySlugs: [],
-        manualApprovalRequired: false,
-        approvalComplete: true,
-        canAccessWorkplace: true,
-      },
+      }),
     };
   }
 
+  // When Admin Firestore credentials are absent, we cannot inspect the user's role safely;
+  // do NOT block workers/staff/non-clients on onboarding checks. Still report live emailVerified.
   if (!db) {
-    // Without Admin Firestore credentials, we still enforced verified Firebase Auth email above.
     return {
       allowed: true,
       report: {
         uid: actor.uid,
         email: actor.email,
+        role: 'unknown',
+        isClientRole: false,
         isStaff: false,
         adminDbVerified: false,
         onboardingEnabled: true,
-        emailVerified: true,
+        emailVerified: actor.emailVerified,
         emailVerificationRequired: true,
         accountStatus: 'unknown',
         accountStatusOk: true,
@@ -182,41 +191,39 @@ export async function checkClientOnboardingAccess(
   if (await isActiveStaffMember(db, actor)) {
     return {
       allowed: true,
-      report: {
-        uid: actor.uid,
-        email: actor.email,
+      report: makeBypassReport({
+        actor,
+        role: 'staff',
         isStaff: true,
         adminDbVerified: true,
-        onboardingEnabled: true,
-        emailVerified: true,
-        emailVerificationRequired: true,
-        accountStatus: 'active',
-        accountStatusOk: true,
-        profileComplete: true,
-        missingProfileFields: [],
-        policiesComplete: true,
-        requiredPolicySlugs: [],
-        missingPolicySlugs: [],
-        manualApprovalRequired: false,
-        approvalComplete: true,
-        canAccessWorkplace: true,
-      },
+      }),
     };
   }
 
-  const [onboardingSnap, publicSnap, userSnap, studentSnap, acceptancesSnap] = await Promise.all([
+  const [onboardingSnap, publicSnap, userSnap] = await Promise.all([
     db.collection('platformSettings').doc('onboarding').get(),
     db.collection('platformSettings').doc('public').get(),
     db.collection('users').doc(actor.uid).get(),
-    db.collection('studentProfiles').doc(actor.uid).get(),
-    db.collection('policyAcceptances').where('userId', '==', actor.uid).get(),
   ]);
+
+  const userDoc = userSnap.exists ? userSnap.data() || {} : {};
+  const userRole = String(userDoc['role'] || userDoc['accountType'] || '');
+
+  // STRICT CLIENT-ONLY GATE: skip onboarding enforcement for all non-client roles
+  if (userRole !== 'client') {
+    return {
+      allowed: true,
+      report: makeBypassReport({
+        actor,
+        role: userRole || 'unknown',
+        isStaff: false,
+        adminDbVerified: true,
+      }),
+    };
+  }
 
   const obData = onboardingSnap.exists ? onboardingSnap.data() || {} : {};
   const publicData = publicSnap.exists ? publicSnap.data() || {} : {};
-  const userDoc = userSnap.exists ? userSnap.data() || {} : {};
-  const studentDoc = studentSnap.exists ? studentSnap.data() || {} : {};
-
   const onboardingEnabled = typeof obData['enabled'] === 'boolean' ? obData['enabled'] : true;
   const emailVerificationRequired =
     typeof obData['requireEmailVerification'] === 'boolean'
@@ -230,37 +237,81 @@ export async function checkClientOnboardingAccess(
     obData['requireManualApproval'] === true || publicData['manualApprovalRequired'] === true
   );
 
-  const requiredProfileFields = Array.isArray(obData['requiredProfileFields'])
-    ? obData['requiredProfileFields'].map((f) => String(f)).filter(Boolean)
-    : DEFAULT_REQUIRED_PROFILE_FIELDS;
-
-  const configuredPolicySlugs = Array.isArray(obData['requiredPolicySlugs'])
-    ? obData['requiredPolicySlugs'].map((s) => String(s).trim()).filter(Boolean)
-    : DEFAULT_REQUIRED_POLICY_SLUGS;
-
-  // Account status is always enforced regardless of onboarding toggle
   const accountStatus = String(userDoc['accountStatus'] || 'pending_approval');
   const accountStatusOk = !BLOCKED_ACCOUNT_STATUSES.has(accountStatus);
 
+  // Blocked client accounts are always denied regardless of onboarding toggle
   if (!accountStatusOk) {
     return {
       allowed: false,
       status: 403,
       body: {
-        error: `Account access is currently blocked (${accountStatus}). Contact support for assistance.`,
+        error: `Client account access is currently blocked (${accountStatus}). Contact support for assistance.`,
         code: 'ACCOUNT_SUSPENDED',
         accountStatus,
       },
     };
   }
 
-  // Required profile fields
+  if (!onboardingEnabled) {
+    return {
+      allowed: true,
+      report: {
+        uid: actor.uid,
+        email: actor.email,
+        role: 'client',
+        isClientRole: true,
+        isStaff: false,
+        adminDbVerified: true,
+        onboardingEnabled: false,
+        emailVerified: actor.emailVerified,
+        emailVerificationRequired,
+        accountStatus,
+        accountStatusOk: true,
+        profileComplete: true,
+        missingProfileFields: [],
+        policiesComplete: true,
+        requiredPolicySlugs: [],
+        missingPolicySlugs: [],
+        manualApprovalRequired,
+        approvalComplete: true,
+        canAccessWorkplace: true,
+      },
+    };
+  }
+
+  // Step 1: Firebase email verification for client
+  if (emailVerificationRequired && !actor.emailVerified) {
+    return {
+      allowed: false,
+      status: 403,
+      body: {
+        error: 'Please verify your client email address before accessing client features.',
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+      },
+    };
+  }
+
+  const [studentSnap, acceptancesSnap] = await Promise.all([
+    db.collection('studentProfiles').doc(actor.uid).get(),
+    db.collection('policyAcceptances').where('userId', '==', actor.uid).get(),
+  ]);
+  const studentDoc = studentSnap.exists ? studentSnap.data() || {} : {};
+
+  // Step 2: Required client profile fields
+  const requiredProfileFields = Array.isArray(obData['requiredProfileFields'])
+    ? obData['requiredProfileFields'].map((f) => String(f)).filter(Boolean)
+    : DEFAULT_REQUIRED_PROFILE_FIELDS;
   const missingProfileFields = requiredProfileFields.filter(
     (field) => !isFieldPresent(field, userDoc, studentDoc)
   );
   const profileComplete = missingProfileFields.length === 0;
 
-  // Required policies & latest published versions
+  // Step 3: Three required policies & latest published versions
+  const configuredPolicySlugs = Array.isArray(obData['requiredPolicySlugs'])
+    ? obData['requiredPolicySlugs'].map((s) => String(s).trim()).filter(Boolean)
+    : DEFAULT_REQUIRED_POLICY_SLUGS;
+
   const requiredSlugsSet = new Set<string>(configuredPolicySlugs);
   const latestVersionBySlug = new Map<string, string>();
 
@@ -284,7 +335,6 @@ export async function checkClientOnboardingAccess(
     }
   }
 
-  // Also check explicit version overrides for configured slugs in platformPolicies
   await Promise.all(
     Array.from(requiredSlugsSet).map(async (slug) => {
       if (latestVersionBySlug.has(slug)) return;
@@ -316,15 +366,21 @@ export async function checkClientOnboardingAccess(
   });
   const policiesComplete = missingPolicySlugs.length === 0;
 
+  // Step 4: Manual client approval when enabled
   const approvalComplete =
     !manualApprovalRequired || accountStatus === 'active' || accountStatus === 'approved';
 
   const canAccessWorkplace =
-    !onboardingEnabled || (actor.emailVerified && profileComplete && policiesComplete && approvalComplete);
+    (!emailVerificationRequired || actor.emailVerified) &&
+    profileComplete &&
+    policiesComplete &&
+    approvalComplete;
 
   const report: ServerOnboardingReport = {
     uid: actor.uid,
     email: actor.email,
+    role: 'client',
+    isClientRole: true,
     isStaff: false,
     adminDbVerified: true,
     onboardingEnabled,
@@ -349,10 +405,10 @@ export async function checkClientOnboardingAccess(
       ? 'POLICY_ACCEPTANCE_REQUIRED'
       : 'APPROVAL_PENDING';
     const message = !profileComplete
-      ? `Complete required profile information (${missingProfileFields.join(', ')}) before accessing this feature.`
+      ? `Complete required client profile information (${missingProfileFields.join(', ')}) before accessing this feature.`
       : !policiesComplete
       ? `Accept the latest version of required policies (${missingPolicySlugs.join(', ')}) before accessing this feature.`
-      : 'Your account is awaiting administrator approval before accessing this feature.';
+      : 'Your client account is awaiting administrator approval before accessing this feature.';
     return {
       allowed: false,
       status: 403,
@@ -369,7 +425,7 @@ export async function checkClientOnboardingAccess(
 
 /**
  * GET /api/onboarding/status
- * Returns server-evaluated onboarding compliance status for the authenticated user.
+ * Returns server-evaluated CLIENT-ONLY onboarding compliance status for the authenticated user.
  */
 export async function handleGetOnboardingStatus(
   authorizationHeader: string | undefined

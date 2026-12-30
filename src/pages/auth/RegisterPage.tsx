@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { auth } from '../../lib/firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { COUNTRIES } from '../../lib/constants';
 import { registerSchema } from '../../lib/validators';
 import { getDefaultLandingRoute } from '../../lib/permissions';
+import { DEFAULT_POLICY_BY_SLUG } from '../../lib/policies';
+import { recordPolicyAcceptances } from '../../lib/policyAcceptanceService';
 import { BrandLogo } from '../../components/BrandLogo';
 import { inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitives';
 
@@ -54,6 +57,15 @@ export function RegisterPage() {
     (accountType === 'client' && !portalSettings.clientApplicationsOpen) ||
     (accountType === 'worker' && !portalSettings.workerApplicationsOpen);
 
+  const recordCoreConsent = async (uid: string, source: 'registration' | 'google_signup') => {
+    const termsDoc = DEFAULT_POLICY_BY_SLUG['terms-and-conditions'];
+    const privacyDoc = DEFAULT_POLICY_BY_SLUG['privacy-policy'];
+    const toRecord = [termsDoc, privacyDoc].filter(Boolean);
+    if (toRecord.length > 0) {
+      await recordPolicyAcceptances({ userId: uid, policies: toRecord, source });
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -91,8 +103,20 @@ export function RegisterPage() {
         referralCode: parsed.data.referralCode,
         settings,
       });
-      pushToast('Account created. Complete onboarding to unlock your workplace.', 'success');
-      navigate('/onboarding', { replace: true });
+      if (accountType === 'client') {
+        pushToast('Client account created. Complete onboarding to unlock your Client Workplace.', 'success');
+        navigate('/onboarding', { replace: true });
+      } else {
+        if (auth.currentUser) {
+          try {
+            await recordCoreConsent(auth.currentUser.uid, 'registration');
+          } catch {
+            // Prompted by PolicyReacceptanceBanner if network interrupted
+          }
+        }
+        pushToast('Account created. A verification email has been sent to your inbox.', 'success');
+        navigate('/verify-email', { replace: true });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';
       if (msg.includes('auth/operation-not-allowed')) {
@@ -122,15 +146,17 @@ export function RegisterPage() {
         setError('This account is suspended. Contact support for assistance.');
         return;
       }
-      const isNonStaff =
-        result.effectiveRole === 'student' ||
-        result.effectiveRole === 'client' ||
-        result.effectiveRole === 'worker' ||
-        result.effectiveRole === 'agent';
-      if (isNonStaff) {
-        pushToast('Welcome! Complete the onboarding checklist to open your workplace.', 'success');
+      if (result.effectiveRole === 'client') {
+        pushToast('Welcome! Complete client onboarding to open your Client Workplace.', 'success');
         navigate('/onboarding', { replace: true });
         return;
+      }
+      if (auth.currentUser) {
+        try {
+          await recordCoreConsent(auth.currentUser.uid, 'google_signup');
+        } catch {
+          // Non-blocking fallback handled by PolicyReacceptanceBanner
+        }
       }
       pushToast('Account ready.', 'success');
       navigate(

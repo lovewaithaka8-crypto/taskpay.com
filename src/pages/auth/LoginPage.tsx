@@ -115,26 +115,21 @@ export function LoginPage() {
       return;
     }
 
+    if (result.effectiveRole === 'client' && result.needsOnboarding) {
+      const safeFrom =
+        from && from.startsWith('/client')
+          ? from
+          : undefined;
+      pushToast('Complete your client onboarding to access the Client Workplace.', 'info');
+      navigate('/onboarding', { state: safeFrom ? { from: safeFrom } : undefined, replace: true });
+      return;
+    }
+
     const isNonStaffRole =
       result.effectiveRole === 'student' ||
       result.effectiveRole === 'client' ||
       result.effectiveRole === 'worker' ||
       result.effectiveRole === 'agent';
-
-    if (isNonStaffRole && result.needsOnboarding) {
-      const safeFrom =
-        from &&
-        from.startsWith('/') &&
-        !from.startsWith('/login') &&
-        !from.startsWith('/register') &&
-        !from.startsWith('/admin') &&
-        !from.startsWith('/staff')
-          ? from
-          : undefined;
-      pushToast('Complete your account verification and onboarding to access your workplace.', 'info');
-      navigate('/onboarding', { state: safeFrom ? { from: safeFrom } : undefined, replace: true });
-      return;
-    }
 
     const landing = getDefaultLandingRoute(
       result.effectiveRole,

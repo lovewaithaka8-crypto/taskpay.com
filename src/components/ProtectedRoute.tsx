@@ -39,7 +39,8 @@ export function ProtectedRoute({
   const location = useLocation();
   const navigate = useNavigate();
 
-  const shouldEnforceOnboarding = (requireOnboarding || requireActivated) && !requireStaff;
+  const shouldEnforceOnboarding =
+    requireOnboarding && effectiveRole === 'client' && !requireStaff;
   const [activationCheckDone, setActivationCheckDone] = useState(!requireActivated);
   const [activationRequired, setActivationRequired] = useState(true);
 
@@ -178,12 +179,12 @@ export function ProtectedRoute({
   const roleAllowed = !allowedRoles || allowedRoles.includes(effectiveRole);
   const permAllowed = !requiredPermission || hasPermission(requiredPermission);
 
-  // Enforce mandatory client onboarding before workplace or activation access
-  if (shouldEnforceOnboarding && !isStaff) {
+  // Enforce mandatory onboarding strictly for CLIENT accounts before Client Workplace access
+  if (shouldEnforceOnboarding) {
     if (onboardingLoading) {
       return (
         <div className="min-h-screen bg-[#050A12] flex items-center justify-center">
-          <div className="text-sm text-[#94A3B8]">Checking account verification...</div>
+          <div className="text-sm text-[#94A3B8]">Checking client account verification...</div>
         </div>
       );
     }

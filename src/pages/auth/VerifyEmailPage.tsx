@@ -19,7 +19,6 @@ import { primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitive
 export function VerifyEmailPage() {
   const {
     firebaseUser,
-    isStaff,
     needsOnboarding,
     effectiveRole,
     effectivePermissions,
@@ -137,10 +136,10 @@ export function VerifyEmailPage() {
     }
   };
 
-  const landingRoute =
-    !isStaff && needsOnboarding
-      ? '/onboarding'
-      : getDefaultLandingRoute(effectiveRole, effectivePermissions);
+  const isClientPendingOnboarding = effectiveRole === 'client' && needsOnboarding;
+  const landingRoute = isClientPendingOnboarding
+    ? '/onboarding'
+    : getDefaultLandingRoute(effectiveRole, effectivePermissions);
 
   return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-14">
@@ -210,7 +209,7 @@ export function VerifyEmailPage() {
                 onClick={() => navigate(landingRoute, { replace: true })}
                 className={`${primaryBtnClass} w-full`}
               >
-                {!isStaff && needsOnboarding ? 'Continue Onboarding' : 'Continue to My Workplace'}
+                {isClientPendingOnboarding ? 'Continue Client Onboarding' : 'Continue to My Workplace'}
               </button>
             ) : (
               <Link to="/login" className={`${primaryBtnClass} w-full`}>

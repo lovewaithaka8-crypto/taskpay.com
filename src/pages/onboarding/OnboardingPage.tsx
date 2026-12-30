@@ -59,9 +59,10 @@ import {
 
 const STEPS = [
   { id: 1 as const, label: 'Verify Email', short: 'Email', icon: MailCheck },
-  { id: 2 as const, label: 'Account Info', short: 'Profile', icon: UserCheck },
+  { id: 2 as const, label: 'Client Profile', short: 'Profile', icon: UserCheck },
   { id: 3 as const, label: 'Accept Policies', short: 'Policies', icon: FileCheck2 },
-  { id: 4 as const, label: 'Ready Check', short: 'Ready', icon: ShieldCheck },
+  { id: 4 as const, label: 'Account Approval', short: 'Approval', icon: ShieldAlert },
+  { id: 5 as const, label: 'Ready', short: 'Ready', icon: ShieldCheck },
 ];
 
 export function OnboardingPage() {
@@ -90,7 +91,7 @@ export function OnboardingPage() {
   const oobCode = params.get('oobCode');
   const oobMode = params.get('mode');
 
-  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const initializedStepRef = useRef(false);
   const autoSentRef = useRef(false);
   const actionCodeAppliedRef = useRef(false);
@@ -123,12 +124,12 @@ export function OnboardingPage() {
 
   const emailKey = firebaseUser?.email || firebaseUser?.uid || 'current';
 
-  // Redirect staff immediately — staff use their own portal
+  // STRICT CLIENT-ONLY SCOPE: redirect workers, students, agents, staff, and admins to their own workplace immediately
   useEffect(() => {
-    if (isStaff && firebaseUser) {
+    if (firebaseUser && effectiveRole !== 'client') {
       navigate(getDefaultLandingRoute(effectiveRole, effectivePermissions), { replace: true });
     }
-  }, [isStaff, firebaseUser, effectiveRole, effectivePermissions, navigate]);
+  }, [firebaseUser, effectiveRole, effectivePermissions, navigate]);
 
   // Sync cooldown countdown every second
   useEffect(() => {
@@ -203,6 +204,7 @@ export function OnboardingPage() {
       onboardingLoading ||
       !firebaseUser ||
       firebaseUser.emailVerified ||
+      effectiveRole !== 'client' ||
       isStaff ||
       !onboardingSettings.requireEmailVerification ||
       autoSentRef.current ||
@@ -242,6 +244,7 @@ export function OnboardingPage() {
   }, [
     onboardingLoading,
     firebaseUser,
+    effectiveRole,
     isStaff,
     onboardingSettings.requireEmailVerification,
     emailKey,
@@ -483,10 +486,10 @@ export function OnboardingPage() {
     }
   }, [firebaseUser, onboardingStatus, refreshOnboardingStatus, refreshAuthProfile, userRecord, effectiveRole]);
 
-  // Auto-run readiness finalization when arriving on Step 4 with all checks met
+  // Auto-run readiness finalization when arriving on Step 5 with all checks met
   useEffect(() => {
     if (
-      activeStep === 4 &&
+      activeStep === 5 &&
       onboardingStatus?.allRequirementsMet &&
       !finalizedReady &&
       !finalizing &&
@@ -498,23 +501,17 @@ export function OnboardingPage() {
 
   const handleEnterWorkplace = () => {
     if (!onboardingStatus?.canAccessWorkplace && !finalizedReady) {
-      pushToast('Complete all mandatory onboarding steps first.', 'error');
+      pushToast('Complete all mandatory client onboarding steps first.', 'error');
       return;
     }
-    const defaultRoute = getDefaultLandingRoute(effectiveRole, effectivePermissions);
     if (
       returnFrom &&
-      returnFrom.startsWith('/') &&
-      !returnFrom.startsWith('/onboarding') &&
-      !returnFrom.startsWith('/login') &&
-      !returnFrom.startsWith('/register') &&
-      !returnFrom.startsWith('/admin') &&
-      !returnFrom.startsWith('/staff')
+      returnFrom.startsWith('/client')
     ) {
       navigate(returnFrom, { replace: true });
       return;
     }
-    navigate(defaultRoute, { replace: true });
+    navigate('/client', { replace: true });
   };
 
   const handleSignOut = async () => {
@@ -526,17 +523,25 @@ export function OnboardingPage() {
     1: Boolean(!onboardingSettings.requireEmailVerification || firebaseUser?.emailVerified),
     2: Boolean(onboardingStatus?.profileComplete),
     3: Boolean(onboardingStatus?.policiesComplete),
-    4: Boolean(onboardingStatus?.allRequirementsMet),
+    4: Boolean(onboardingStatus?.accountStatusOk && onboardingStatus?.approvalComplete),
+    5: Boolean(onboardingStatus?.allRequirementsMet),
   };
 
-  const completedCount = [stepComplete[1], stepComplete[2], stepComplete[3], stepComplete[4]].filter(Boolean).length;
-  const progressPercent = Math.round((completedCount / 4) * 100);
+  const completedCount = [
+    stepComplete[1],
+    stepComplete[2],
+    stepComplete[3],
+    stepComplete[4],
+    stepComplete[5],
+  ].filter(Boolean).length;
+  const progressPercent = Math.round((completedCount / 5) * 100);
 
-  const canJumpToStep = (target: 1 | 2 | 3 | 4) => {
+  const canJumpToStep = (target: 1 | 2 | 3 | 4 | 5) => {
     if (target === 1) return true;
     if (target === 2) return stepComplete[1];
     if (target === 3) return stepComplete[1] && stepComplete[2];
     if (target === 4) return stepComplete[1] && stepComplete[2] && stepComplete[3];
+    if (target === 5) return stepComplete[1] && stepComplete[2] && stepComplete[3] && stepComplete[4];
     return false;
   };
 
@@ -582,13 +587,13 @@ export function OnboardingPage() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <p className="text-xs font-semibold tracking-wider uppercase text-[#00D98B]">
-                Mandatory Account Verification
+                Client Account Onboarding
               </p>
               <h1 className="tp-page-title text-[#F8FAFC] mt-1">
-                Complete Your TASKPAY Onboarding
+                Complete Your TASKPAY Client Onboarding
               </h1>
               <p className="text-sm text-[#94A3B8] mt-1 max-w-2xl">
-                Verify your email, confirm your account details, and review our platform policies before entering your workplace.
+                Verify your email, complete your client profile, accept our three required policies, and confirm account approval before entering the Client Workplace.
               </p>
             </div>
             <div className="shrink-0 text-left sm:text-right">
@@ -605,8 +610,8 @@ export function OnboardingPage() {
             />
           </div>
 
-          {/* 4-Step Stepper */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {/* 5-Step Stepper */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
             {STEPS.map((s) => {
               const Icon = s.icon;
               const isDone = stepComplete[s.id];
@@ -1121,7 +1126,7 @@ export function OnboardingPage() {
                 {savingPolicies
                   ? 'Recording Acceptance...'
                   : unacceptedPolicies.length === 0
-                  ? 'Continue to Readiness Check'
+                  ? 'Continue to Account Approval'
                   : `Accept ${unacceptedPolicies.length} ${unacceptedPolicies.length === 1 ? 'Policy' : 'Policies'} & Continue`}
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -1129,8 +1134,125 @@ export function OnboardingPage() {
           </section>
         )}
 
-        {/* STEP 4: Final Account Readiness Check */}
+        {/* STEP 4: Account Approval Check */}
         {activeStep === 4 && (
+          <section className="glass-panel rounded-2xl border border-white/[0.09] p-6 sm:p-8 space-y-6">
+            <div className="flex items-start gap-4">
+              <div
+                className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  stepComplete[4]
+                    ? 'bg-[#00D98B]/12 border-[#00D98B]/25 text-[#00D98B]'
+                    : 'bg-amber-500/12 border-amber-500/25 text-amber-300'
+                }`}
+              >
+                {stepComplete[4] ? (
+                  <CheckCircle2 className="w-6 h-6" />
+                ) : (
+                  <Clock className="w-6 h-6" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-[#F8FAFC]">Step 4: Account Approval</h2>
+                <p className="text-sm text-[#94A3B8] mt-1 leading-relaxed">
+                  {onboardingStatus.manualApprovalRequired
+                    ? 'Manual client approval is enabled by the Super Administrator. Once your account is reviewed and approved, you can proceed to your Client Workplace.'
+                    : 'Manual client approval is not currently required. Your client account standing is checked automatically.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div
+                className={`rounded-xl border p-4 flex items-start gap-3 ${
+                  onboardingStatus.accountStatusOk
+                    ? 'bg-[#00D98B]/[0.06] border-[#00D98B]/25'
+                    : 'bg-rose-500/10 border-rose-500/25'
+                }`}
+              >
+                {onboardingStatus.accountStatusOk ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#00D98B] shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <p className="text-sm font-semibold text-[#F8FAFC]">Client Account Standing</p>
+                  <p className="text-xs text-[#94A3B8] mt-0.5">
+                    {onboardingStatus.accountStatusOk
+                      ? 'Your client account is in good standing and not suspended or restricted.'
+                      : onboardingStatus.accountBlockedReason || 'Your client account access is currently blocked.'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl border p-4 flex items-start gap-3 ${
+                  onboardingStatus.approvalComplete
+                    ? 'bg-[#00D98B]/[0.06] border-[#00D98B]/25'
+                    : 'bg-amber-500/10 border-amber-500/25'
+                }`}
+              >
+                {onboardingStatus.approvalComplete ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#00D98B] shrink-0 mt-0.5" />
+                ) : (
+                  <Clock className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <p className="text-sm font-semibold text-[#F8FAFC]">Super Admin Approval Status</p>
+                  <p className="text-xs text-[#94A3B8] mt-0.5">
+                    {onboardingStatus.approvalComplete
+                      ? onboardingStatus.manualApprovalRequired
+                        ? 'Approved by platform administration. You may proceed to final confirmation.'
+                        : 'Manual client approval is currently disabled — no approval hold applies.'
+                      : 'Pending manual client approval. An authorized TASKPAY administrator must approve your account before you can enter the Client Workplace.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setActiveStep(3)}
+                className={`${secondaryBtnClass} w-full sm:w-auto`}
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back
+              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => void handleFinalizeReadiness()}
+                  disabled={finalizing}
+                  className={`${secondaryBtnClass} w-full sm:w-auto`}
+                >
+                  <RefreshCw className={`w-4 h-4 ${finalizing ? 'animate-spin' : ''}`} />
+                  Refresh Approval Status
+                </button>
+                {stepComplete[4] ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep(5)}
+                    className={`${primaryBtnClass} w-full sm:w-auto`}
+                  >
+                    Continue to Final Confirmation
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className={`${secondaryBtnClass} w-full sm:w-auto`}
+                  >
+                    Sign Out
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 5: Final Confirmation */}
+        {activeStep === 5 && (
           <section className="glass-panel rounded-2xl border border-white/[0.09] p-6 sm:p-8 space-y-6">
             {onboardingStatus.allRequirementsMet ? (
               <div className="text-center space-y-4 py-4">
@@ -1142,7 +1264,7 @@ export function OnboardingPage() {
                     Your TASKPAY account is ready!
                   </h2>
                   <p className="text-sm text-[#94A3B8] max-w-lg mx-auto">
-                    All verification steps, account information, required policy acceptances, and account status checks are complete.
+                    Your email verification, client profile, required policy acceptances, and account approval checks are complete.
                   </p>
                 </div>
               </div>
@@ -1152,9 +1274,9 @@ export function OnboardingPage() {
                   <ShieldAlert className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-[#F8FAFC]">Step 4: Final Account Readiness Check</h2>
+                  <h2 className="text-xl font-bold text-[#F8FAFC]">Step 5: Final Confirmation</h2>
                   <p className="text-sm text-[#94A3B8] mt-1">
-                    One or more requirements are still pending before workplace access can be granted.
+                    One or more client onboarding requirements are still pending before Client Workplace access can be granted.
                   </p>
                 </div>
               </div>
@@ -1179,15 +1301,15 @@ export function OnboardingPage() {
                 },
                 {
                   ok: onboardingStatus.profileComplete,
-                  title: 'Required Account Information',
+                  title: 'Client Profile Information',
                   detail: onboardingStatus.profileComplete
-                    ? 'All required profile fields are complete'
+                    ? 'All required client profile fields are complete'
                     : `Missing: ${onboardingStatus.missingProfileFields.map((f) => PROFILE_FIELD_LABELS[f]).join(', ')}`,
                   jump: 2 as const,
                 },
                 {
                   ok: onboardingStatus.policiesComplete,
-                  title: 'Required Platform Policies Accepted',
+                  title: 'Three Required TASKPAY Policies Accepted',
                   detail: onboardingStatus.policiesComplete
                     ? `Accepted all ${requiredPolicies.length} required policy versions`
                     : `${onboardingStatus.pendingPolicies.length} policy document(s) require your acceptance`,
@@ -1195,21 +1317,21 @@ export function OnboardingPage() {
                 },
                 {
                   ok: onboardingStatus.accountStatusOk,
-                  title: 'Account Standing',
+                  title: 'Client Account Standing',
                   detail: onboardingStatus.accountStatusOk
-                    ? 'Account is active and in good standing'
+                    ? 'Client account is active and in good standing'
                     : onboardingStatus.accountBlockedReason || 'Account is restricted or suspended',
-                  jump: undefined,
+                  jump: 4 as const,
                 },
                 {
                   ok: onboardingStatus.approvalComplete,
-                  title: 'Administrator Approval',
+                  title: 'Account Approval',
                   detail: onboardingStatus.approvalComplete
                     ? onboardingStatus.manualApprovalRequired
                       ? 'Approved by platform administration'
-                      : 'No manual approval hold active'
-                    : 'Pending manual approval by a TASKPAY Administrator. You will gain access once approved.',
-                  jump: undefined,
+                      : 'No manual client approval hold active'
+                    : 'Pending manual client approval by a TASKPAY Administrator.',
+                  jump: 4 as const,
                 },
               ].map((item) => (
                 <div
@@ -1231,13 +1353,13 @@ export function OnboardingPage() {
                       <p className="text-xs text-[#94A3B8] mt-0.5">{item.detail}</p>
                     </div>
                   </div>
-                  {!item.ok && item.jump && (
+                  {!item.ok && (
                     <button
                       type="button"
                       onClick={() => setActiveStep(item.jump)}
                       className="text-xs font-semibold text-[#38BDF8] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Complete Step {item.jump}
+                      Go to Step {item.jump}
                     </button>
                   )}
                 </div>
@@ -1262,16 +1384,8 @@ export function OnboardingPage() {
                   onClick={handleEnterWorkplace}
                   className={`${primaryBtnClass} w-full sm:w-auto`}
                 >
-                  Continue to My Workplace
+                  Continue to Client Workplace
                   <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : !onboardingStatus.approvalComplete ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className={`${secondaryBtnClass} w-full sm:w-auto`}
-                >
-                  Sign Out
                 </button>
               ) : (
                 <button

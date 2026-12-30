@@ -79,7 +79,6 @@ const ALL_PROFILE_FIELDS: OnboardingProfileField[] = [
 ];
 
 const BLOCKED_STATUSES = new Set(['suspended', 'restricted', 'rejected', 'deactivated']);
-const NON_STAFF_ROLES = new Set(['student', 'client', 'worker', 'agent']);
 
 function csvCell(value: unknown): string {
   const raw = String(value ?? '');
@@ -163,7 +162,7 @@ export function AdminOnboardingCompliance() {
 
       const loadedUsers = usersSnap.docs
         .map((d) => ({ ...(d.data() as UserRecord), uid: (d.data() as UserRecord).uid || d.id }))
-        .filter((u) => NON_STAFF_ROLES.has(u.role));
+        .filter((u) => u.role === 'client');
       setUsers(loadedUsers);
 
       const loadedAcceptances = acceptancesSnap.docs
@@ -539,8 +538,8 @@ export function AdminOnboardingCompliance() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Account Onboarding & Compliance"
-        subtitle="Monitor client email verification, profile completion, immutable policy acceptance records, and onboarding enforcement rules."
+        title="Client Onboarding & Compliance"
+        subtitle="Manage mandatory verification, profile completion, policy acceptances, and approvals exclusively for CLIENT accounts."
         action={
           <button
             type="button"
@@ -554,11 +553,11 @@ export function AdminOnboardingCompliance() {
         }
       />
 
-      {/* Integrity Guarantee Banner */}
+      {/* Integrity & Scope Banner */}
       <div className="rounded-2xl bg-[#00D98B]/[0.06] border border-[#00D98B]/20 px-5 py-4 flex items-start gap-3 text-xs text-[#D1FAE5]">
         <Lock className="w-4 h-4 text-[#00D98B] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="text-[#F8FAFC]">Verification integrity enforced:</strong> Administrators cannot manually falsify a client&apos;s email verification or policy acceptance. Every acceptance record is immutable and tied to the authenticated account email, user ID, policy version, and timestamp.
+          <strong className="text-[#F8FAFC]">Client-only scope &amp; verification integrity:</strong> These controls apply exclusively to <code className="font-mono text-[#00D98B]">client</code> accounts and never affect workers, students, agents, staff, or Super Admins. Administrators cannot falsify email verification or policy acceptance.
         </p>
       </div>
 
@@ -875,9 +874,9 @@ export function AdminOnboardingCompliance() {
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           <div className="rounded-2xl bg-[#0D1726] border border-white/[0.08] p-6 space-y-5">
             <div>
-              <h2 className="text-lg font-bold text-[#F8FAFC]">Enforcement Controls</h2>
+              <h2 className="text-lg font-bold text-[#F8FAFC]">Client Enforcement Controls</h2>
               <p className="text-xs text-[#94A3B8] mt-1">
-                Changes take effect immediately across protected routes, onboarding checks, and backend APIs.
+                Changes apply exclusively to CLIENT accounts across Client Workplace routes and client-only backend APIs. Workers, staff, and Super Admins are never affected.
               </p>
             </div>
 
@@ -885,23 +884,23 @@ export function AdminOnboardingCompliance() {
               [
                 {
                   key: 'enabled' as const,
-                  title: 'Require mandatory onboarding',
-                  desc: 'Redirect clients to /onboarding before granting access to the Client Workplace.',
+                  title: 'Require mandatory client onboarding',
+                  desc: 'Redirect client accounts to /onboarding before granting access to the Client Workplace.',
                 },
                 {
                   key: 'requireEmailVerification' as const,
-                  title: 'Require Firebase email verification',
-                  desc: 'Block workplace access until Firebase Authentication reports emailVerified = true.',
+                  title: 'Require Firebase email verification (clients)',
+                  desc: 'Block Client Workplace access until Firebase Authentication reports emailVerified = true.',
                 },
                 {
                   key: 'enforcePolicyUpdates' as const,
-                  title: 'Require re-acceptance on updated policies',
+                  title: 'Require re-acceptance on updated policies (clients)',
                   desc: 'Automatically require clients to accept any published policy version flagged as mandatory re-acceptance.',
                 },
                 {
                   key: 'requireManualApproval' as const,
-                  title: 'Require manual Super Admin account approval',
-                  desc: 'Hold new accounts on Step 4 until an authorized administrator marks the account Active.',
+                  title: 'Require manual client approval',
+                  desc: 'Hold client accounts on Step 4 (Account Approval) until an authorized administrator marks the client Active.',
                 },
               ] as const
             ).map((opt) => (

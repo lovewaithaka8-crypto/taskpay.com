@@ -559,6 +559,7 @@ export interface OnboardingSettings {
 }
 
 export interface OnboardingEvaluation {
+  isClientRole: boolean;
   enabled: boolean;
   emailVerified: boolean;
   emailVerificationRequired: boolean;
@@ -575,7 +576,7 @@ export interface OnboardingEvaluation {
   approvalComplete: boolean;
   allRequirementsMet: boolean;
   canAccessWorkplace: boolean;
-  firstIncompleteStep: 1 | 2 | 3 | 4;
+  firstIncompleteStep: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface PaymentGatewayConfig {

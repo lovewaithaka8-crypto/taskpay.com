@@ -196,10 +196,16 @@ service cloud.firestore {
         isOptionalString(data, 'updatedAt', 64);
     }
 
-    function isActiveVerifiedUser() {
-      return isEmailVerified() && (
+    // Strictly enforces onboarding/verification ONLY when the authenticated user's role is 'client'.
+    // Workers, students, agents, staff, and Super Admins are never blocked by this helper.
+    function isCompliantClientOrNonClient() {
+      return isSignedIn() && (
         !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-        !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus in ['suspended', 'restricted', 'rejected', 'deactivated'])
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'client' ||
+        (
+          isEmailVerified() &&
+          !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus in ['suspended', 'restricted', 'rejected', 'deactivated'])
+        )
       );
     }
 
@@ -795,7 +801,7 @@ service cloud.firestore {
     match /assignmentSubmissions/{submissionId} {
       allow get: if isValidId(submissionId) && (isOwner(existing().studentId) || isAssignmentStaff() || isFinanceStaff() || isComplianceStaff());
       allow list: if isAssignmentStaff() || isFinanceStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
-      allow create: if isValidId(submissionId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) && isValidSubmission(incoming()) &&
+      allow create: if isValidId(submissionId) && isSignedIn() && isValidSubmission(incoming()) &&
         incoming().studentId == request.auth.uid &&
         incoming().status == 'submitted' &&
         incoming().rewardCredited == false &&
@@ -902,7 +908,7 @@ service cloud.firestore {
     match /withdrawals/{withdrawalId} {
       allow get: if isValidId(withdrawalId) && (isOwner(existing().studentId) || isFinanceStaff() || isComplianceStaff() || isAdmin());
       allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
-      allow create: if isValidId(withdrawalId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) && isValidWithdrawal(incoming()) &&
+      allow create: if isValidId(withdrawalId) && isSignedIn() && (isStaff() || isCompliantClientOrNonClient()) && isValidWithdrawal(incoming()) &&
         incoming().studentId == request.auth.uid &&
         incoming().status == 'pending' &&
         exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
@@ -1275,7 +1281,7 @@ service cloud.firestore {
           resource.data.clientId == request.auth.uid ||
           resource.data.assignedWorkerId == request.auth.uid
         ));
-      allow create: if isValidId(taskId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
+      allow create: if isValidId(taskId) && isSignedIn() && (isStaff() || isCompliantClientOrNonClient()) &&
         incoming().clientId == request.auth.uid &&
         incoming().status in ['draft', 'open', 'published'] &&
         incoming().budget is number && incoming().budget >= 0 && incoming().budget <= 10000000 &&
@@ -1332,7 +1338,7 @@ service cloud.firestore {
           resource.data.workerId == request.auth.uid ||
           resource.data.clientId == request.auth.uid
         ));
-      allow create: if isValidId(proposalId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
+      allow create: if isValidId(proposalId) && isSignedIn() &&
         incoming().workerId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().proposedAmount is number && incoming().proposedAmount >= 0 &&
@@ -1375,7 +1381,7 @@ service cloud.firestore {
           resource.data.workerId == request.auth.uid ||
           resource.data.clientId == request.auth.uid
         ));
-      allow create: if isValidId(submissionId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
+      allow create: if isValidId(submissionId) && isSignedIn() &&
         incoming().workerId == request.auth.uid &&
         incoming().taskId is string && incoming().taskId.size() <= 128 &&
         incoming().version is number && incoming().version >= 1 && incoming().version <= 100 &&

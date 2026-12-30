@@ -175,7 +175,7 @@ export default function App() {
               <Route
                 path="/activate-workplace"
                 element={
-                  <ProtectedRoute requireOnboarding>
+                  <ProtectedRoute>
                     <ActivateWorkplacePage />
                   </ProtectedRoute>
                 }
@@ -439,7 +439,7 @@ export default function App() {
               <Route
                 path="/dashboard"
                 element={
-                  <ProtectedRoute requireOnboarding requireActivated>
+                  <ProtectedRoute requireActivated>
                     <DashboardLayout mode="student" />
                   </ProtectedRoute>
                 }
@@ -496,7 +496,7 @@ export default function App() {
               <Route
                 path="/worker"
                 element={
-                  <ProtectedRoute requireOnboarding requireActivated>
+                  <ProtectedRoute requireActivated>
                     <DashboardLayout mode="worker" />
                   </ProtectedRoute>
                 }
@@ -519,7 +519,7 @@ export default function App() {
               <Route
                 path="/agent"
                 element={
-                  <ProtectedRoute requireOnboarding>
+                  <ProtectedRoute>
                     <DashboardLayout mode="agent" />
                   </ProtectedRoute>
                 }
@@ -531,7 +531,7 @@ export default function App() {
               <Route
                 path="/connect"
                 element={
-                  <ProtectedRoute requireOnboarding>
+                  <ProtectedRoute>
                     <RoleAwareConnectLayout />
                   </ProtectedRoute>
                 }

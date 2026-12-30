@@ -218,7 +218,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             : false;
 
         const roleState = computeRoleState(targetUser, targetStaffDoc, targetUserDoc);
-        const targetIsStaff = STAFF_ROLES.includes(roleState.effectiveRole);
+        const isClientAccount = roleState.effectiveRole === 'client';
+
+        if (!isClientAccount) {
+          const nonClientEval = await fetchUserOnboardingEvaluation({
+            uid: targetUser.uid,
+            firebaseEmailVerified: targetUser.emailVerified,
+            userRecord: targetUserDoc,
+            studentProfile: targetStudentDoc,
+            settings: obSettings,
+            platformManualApprovalRequired,
+            effectiveRole: roleState.effectiveRole,
+          });
+          setOnboardingSettings(obSettings);
+          setOnboardingStatus(nonClientEval.evaluation);
+          setOnboardingAcceptances([]);
+          return nonClientEval.evaluation;
+        }
 
         const { evaluation, acceptances } = await fetchUserOnboardingEvaluation({
           uid: targetUser.uid,
@@ -227,7 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           studentProfile: targetStudentDoc,
           settings: obSettings,
           platformManualApprovalRequired,
-          isStaff: targetIsStaff,
+          effectiveRole: roleState.effectiveRole,
         });
 
         setOnboardingSettings(obSettings);
@@ -495,7 +511,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setWallet(walletDoc);
       const evalRes = await refreshOnboardingStatus(cred.user, userDoc, studentDoc, staffDoc);
       const roleState = computeRoleState(cred.user, staffDoc, userDoc);
-      const isTargetStaff = STAFF_ROLES.includes(roleState.effectiveRole);
+      const isClientAccount = roleState.effectiveRole === 'client';
       await logAuditEvent({
         action: 'user_login_google',
         targetType: 'users',
@@ -515,7 +531,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         effectivePermissions: roleState.effectivePermissions,
         emailVerified: cred.user.emailVerified,
         isRevokedStaff: roleState.isRevokedStaff,
-        needsOnboarding: Boolean(!isTargetStaff && evalRes && !evalRes.canAccessWorkplace),
+        needsOnboarding: Boolean(isClientAccount && evalRes && !evalRes.canAccessWorkplace),
       };
     },
     [ensureUserRecords]
@@ -595,7 +611,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setWallet(walletDoc);
       const evalRes = await refreshOnboardingStatus(cred.user, userDoc, studentDoc, staffDoc);
       const roleState = computeRoleState(cred.user, staffDoc, userDoc);
-      const isTargetStaff = STAFF_ROLES.includes(roleState.effectiveRole);
+      const isClientAccount = roleState.effectiveRole === 'client';
       await logAuditEvent({
         action: 'user_login_email',
         targetType: 'users',
@@ -615,7 +631,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         effectivePermissions: roleState.effectivePermissions,
         emailVerified: cred.user.emailVerified,
         isRevokedStaff: roleState.isRevokedStaff,
-        needsOnboarding: Boolean(!isTargetStaff && evalRes && !evalRes.canAccessWorkplace),
+        needsOnboarding: Boolean(isClientAccount && evalRes && !evalRes.canAccessWorkplace),
       };
     },
     [ensureUserRecords]
@@ -682,7 +698,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isSuperAdmin = effectiveRole === 'super_admin';
   const needsOnboarding = Boolean(
     firebaseUser &&
-      !isStaff &&
+      effectiveRole === 'client' &&
       onboardingSettings.enabled &&
       onboardingStatus &&
       !onboardingStatus.canAccessWorkplace

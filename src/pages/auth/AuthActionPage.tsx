@@ -14,7 +14,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitives';
 
 export function AuthActionPage() {
-  const { firebaseUser, isStaff, refreshAuthProfile } = useAuth();
+  const { firebaseUser, effectiveRole, refreshAuthProfile } = useAuth();
   const [params] = useSearchParams();
   const mode = params.get('mode') || '';
   const oobCode = params.get('oobCode') || '';
@@ -166,11 +166,11 @@ export function AuthActionPage() {
               <p>{message}</p>
             </div>
             <Link
-              to={mode === 'verifyEmail' && firebaseUser && !isStaff ? '/onboarding' : '/login'}
+              to={mode === 'verifyEmail' && firebaseUser && effectiveRole === 'client' ? '/onboarding' : '/login'}
               className={`${primaryBtnClass} w-full`}
             >
-              {mode === 'verifyEmail' && firebaseUser && !isStaff
-                ? 'Continue Onboarding'
+              {mode === 'verifyEmail' && firebaseUser && effectiveRole === 'client'
+                ? 'Continue Client Onboarding'
                 : 'Return to TASKPAY Sign In'}
             </Link>
           </div>

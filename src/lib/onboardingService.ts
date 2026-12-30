@@ -18,6 +18,7 @@ import {
   PolicyAcceptance,
   StudentProfile,
   UserRecord,
+  UserRole,
 } from './types';
 import { loadPublishedPolicies } from './policies';
 import {
@@ -229,7 +230,9 @@ export function validateOnboardingProfileValues(
 }
 
 /**
- * Pure, real-time compliance evaluator for onboarding access gating.
+ * Pure, real-time compliance evaluator for CLIENT-ONLY onboarding access gating.
+ * Non-client roles (worker, student, agent, staff, finance, support, managers, reviewers, admin, super_admin)
+ * ALWAYS bypass onboarding.
  * Always reads emailVerified directly from Firebase Auth (never from client-editable Firestore state).
  */
 export function evaluateOnboardingStatus(params: {
@@ -240,7 +243,7 @@ export function evaluateOnboardingStatus(params: {
   requiredPolicies: PlatformPolicy[];
   settings: OnboardingSettings;
   platformManualApprovalRequired?: boolean;
-  isStaff: boolean;
+  effectiveRole: UserRole;
 }): OnboardingEvaluation {
   const {
     firebaseEmailVerified,
@@ -250,21 +253,45 @@ export function evaluateOnboardingStatus(params: {
     requiredPolicies,
     settings,
     platformManualApprovalRequired = false,
-    isStaff,
+    effectiveRole,
   } = params;
 
+  const isClientRole = effectiveRole === 'client';
   const accountStatus: AccountStatus = userRecord?.accountStatus || 'pending_approval';
   const accountStatusOk = !BLOCKED_STATUSES.includes(accountStatus);
 
+  // Strict CLIENT-ONLY scope: never gate workers, students, agents, staff, or admins.
+  if (!isClientRole) {
+    return {
+      isClientRole: false,
+      enabled: settings.enabled,
+      emailVerified: firebaseEmailVerified,
+      emailVerificationRequired: false,
+      profileComplete: true,
+      missingProfileFields: [],
+      policiesComplete: true,
+      requiredPolicies: [],
+      pendingPolicies: [],
+      acceptedPolicyKeys: [],
+      accountStatus,
+      accountStatusOk,
+      manualApprovalRequired: false,
+      approvalComplete: true,
+      allRequirementsMet: true,
+      canAccessWorkplace: true,
+      firstIncompleteStep: 5,
+    };
+  }
+
   const accountBlockedReason =
     accountStatus === 'suspended'
-      ? 'Your account is currently suspended. Contact platform support for review.'
+      ? 'Your client account is currently suspended. Contact platform support for review.'
       : accountStatus === 'restricted'
-      ? userRecord?.restrictedReason || 'Your account access is currently restricted.'
+      ? userRecord?.restrictedReason || 'Your client account access is currently restricted.'
       : accountStatus === 'rejected'
-      ? userRecord?.rejectionReason || 'Your account application was not approved.'
+      ? userRecord?.rejectionReason || 'Your client account application was not approved.'
       : accountStatus === 'deactivated'
-      ? 'Your account has been deactivated.'
+      ? 'Your client account has been deactivated.'
       : undefined;
 
   const missingProfileFields = settings.requiredProfileFields.filter(
@@ -293,15 +320,17 @@ export function evaluateOnboardingStatus(params: {
   const allRequirementsMet =
     emailOk && profileComplete && policiesComplete && accountStatusOk && approvalComplete;
 
-  const canAccessWorkplace = isStaff || (!settings.enabled && accountStatusOk) || allRequirementsMet;
+  const canAccessWorkplace = (!settings.enabled && accountStatusOk) || allRequirementsMet;
 
-  let firstIncompleteStep: 1 | 2 | 3 | 4 = 4;
+  let firstIncompleteStep: 1 | 2 | 3 | 4 | 5 = 5;
   if (!emailOk) firstIncompleteStep = 1;
   else if (!profileComplete) firstIncompleteStep = 2;
   else if (!policiesComplete) firstIncompleteStep = 3;
-  else firstIncompleteStep = 4;
+  else if (!approvalComplete || !accountStatusOk) firstIncompleteStep = 4;
+  else firstIncompleteStep = 5;
 
   return {
+    isClientRole: true,
     enabled: settings.enabled,
     emailVerified: firebaseEmailVerified,
     emailVerificationRequired,
@@ -323,7 +352,8 @@ export function evaluateOnboardingStatus(params: {
 }
 
 /**
- * Loads live onboarding compliance data from Firestore for a given user.
+ * Loads live onboarding compliance data from Firestore for a client user.
+ * Immediately returns a non-gated evaluation for any non-client role without extra reads.
  */
 export async function fetchUserOnboardingEvaluation(params: {
   uid: string;
@@ -332,8 +362,22 @@ export async function fetchUserOnboardingEvaluation(params: {
   studentProfile?: StudentProfile | null;
   settings: OnboardingSettings;
   platformManualApprovalRequired?: boolean;
-  isStaff: boolean;
+  effectiveRole: UserRole;
 }): Promise<{ evaluation: OnboardingEvaluation; acceptances: PolicyAcceptance[] }> {
+  if (params.effectiveRole !== 'client') {
+    const evaluation = evaluateOnboardingStatus({
+      firebaseEmailVerified: params.firebaseEmailVerified,
+      userRecord: params.userRecord,
+      studentProfile: params.studentProfile,
+      acceptances: [],
+      requiredPolicies: [],
+      settings: params.settings,
+      platformManualApprovalRequired: params.platformManualApprovalRequired,
+      effectiveRole: params.effectiveRole,
+    });
+    return { evaluation, acceptances: [] };
+  }
+
   const [requiredPolicies, acceptances] = await Promise.all([
     loadRequiredOnboardingPolicies(params.settings),
     getUserPolicyAcceptances(params.uid).catch(() => [] as PolicyAcceptance[]),
@@ -347,7 +391,7 @@ export async function fetchUserOnboardingEvaluation(params: {
     requiredPolicies,
     settings: params.settings,
     platformManualApprovalRequired: params.platformManualApprovalRequired,
-    isStaff: params.isStaff,
+    effectiveRole: params.effectiveRole,
   });
 
   return { evaluation, acceptances };
