@@ -1,16 +1,30 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  DVA_REQUERY_COOLDOWN_MS,
   WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
   buildWebhookEventId,
   calculateWithdrawalBreakdown,
+  canRequeryDva,
+  computeReconciliationReport,
+  detectPaystackKeyMode,
+  getCountryPaymentMatrix,
   isValidPaymentReference,
+  maskAccountNumber,
   normalizeKenyanPhone,
+  normalizePhoneForCountry,
   validateActivationVerification,
+  validateRefundEligibility,
   verifyAnyPaystackWebhookSignature,
   verifyPaystackSignature,
   verifyVersionedPaystackSignature,
 } from '../server/paystackUtils.js';
+import {
+  DEFAULT_COMMERCIAL_SETTINGS,
+  computeCommercialSettingsDiff,
+  computeCommercialWithdrawalFee,
+  evaluateCommercialAccess,
+} from '../server/commercialUtils.js';
 
 interface TestResult {
   name: string;
@@ -267,6 +281,219 @@ runTest('All 8 Paystack event types produce distinct deterministic idempotency k
   for (let i = 0; i < events.length; i++) {
     assert.equal(buildWebhookEventId(events[i], 'TP-REF-12345', 'ext-1'), ids[i]);
   }
+});
+
+// 15. Paystack key mode detection & account masking
+runTest('Paystack key mode detection distinguishes live/test/unconfigured and masks account numbers', () => {
+  assert.equal(detectPaystackKeyMode('sk_live_abc', undefined), 'live');
+  assert.equal(detectPaystackKeyMode('sk_test_abc', undefined), 'test');
+  assert.equal(detectPaystackKeyMode(undefined, 'pk_test_xyz'), 'test');
+  assert.equal(detectPaystackKeyMode(undefined, undefined), 'unconfigured');
+  assert.equal(maskAccountNumber('0123456789'), '******6789');
+  assert.equal(maskAccountNumber('1234'), '****');
+});
+
+// 16. Country/channel matrix: Kenya MUST NOT offer Nigerian DVA
+runTest('Country payment matrix disables DVA for Kenya and gates NG DVA behind flag', () => {
+  const ke = getCountryPaymentMatrix('KE', { paystackReady: true, airtelEnabled: false, dvaEnabled: true });
+  assert.equal(ke.currency, 'KES');
+  assert.equal(ke.dvaEligible, false);
+  const keDva = ke.channels.find((c) => c.id === 'dedicated_virtual_account');
+  assert.equal(keDva?.available, false);
+  const keAirtel = ke.channels.find((c) => c.id === 'airtel_money');
+  assert.equal(keAirtel?.available, false);
+  const keMpesa = ke.channels.find((c) => c.id === 'mpesa_stk');
+  assert.equal(keMpesa?.available, true);
+
+  const ngOff = getCountryPaymentMatrix('NG', { paystackReady: true, airtelEnabled: false, dvaEnabled: false });
+  assert.equal(ngOff.dvaEligible, true);
+  assert.equal(ngOff.channels.find((c) => c.id === 'dedicated_virtual_account')?.available, false);
+
+  const ngOn = getCountryPaymentMatrix('NG', { paystackReady: true, airtelEnabled: false, dvaEnabled: true });
+  assert.equal(ngOn.channels.find((c) => c.id === 'dedicated_virtual_account')?.available, true);
+});
+
+// 17. Phone normalization for KE, NG, GH
+runTest('Country-aware phone normalization handles KE, NG, and GH formats', () => {
+  assert.equal(normalizePhoneForCountry('0712345678', 'KE'), '+254712345678');
+  assert.equal(normalizePhoneForCountry('08031234567', 'NG'), '+2348031234567');
+  assert.equal(normalizePhoneForCountry('0241234567', 'GH'), '+233241234567');
+  assert.equal(normalizePhoneForCountry('bad', 'NG'), null);
+});
+
+// 18. DVA 10-minute requery cooldown
+runTest('DVA requery enforces 10-minute Paystack cooldown window', () => {
+  const now = Date.parse('2026-12-30T10:00:00.000Z');
+  assert.equal(DVA_REQUERY_COOLDOWN_MS, 600_000);
+  assert.equal(canRequeryDva(undefined, now).allowed, true);
+  const tooSoon = canRequeryDva('2026-12-30T09:55:00.000Z', now);
+  assert.equal(tooSoon.allowed, false);
+  assert.equal(tooSoon.waitSeconds, 300);
+  assert.equal(canRequeryDva('2026-12-30T09:49:59.000Z', now).allowed, true);
+});
+
+// 19. Refund eligibility & over-refund blocking
+runTest('Refund validation supports full/partial refunds and blocks over-refund or failed tx', () => {
+  const full = validateRefundEligibility({ transactionStatus: 'success', originalAmount: 500, alreadyRefundedAmount: 0 });
+  assert.equal(full.valid, true);
+  assert.equal(full.amount, 500);
+  assert.equal(full.isPartial, false);
+
+  const partial = validateRefundEligibility({
+    transactionStatus: 'success',
+    originalAmount: 500,
+    alreadyRefundedAmount: 200,
+    requestedRefundAmount: 150,
+  });
+  assert.equal(partial.valid, true);
+  assert.equal(partial.amount, 150);
+  assert.equal(partial.isPartial, true);
+
+  const over = validateRefundEligibility({
+    transactionStatus: 'success',
+    originalAmount: 500,
+    alreadyRefundedAmount: 400,
+    requestedRefundAmount: 200,
+  });
+  assert.equal(over.valid, false);
+
+  const failedTx = validateRefundEligibility({ transactionStatus: 'failed', originalAmount: 500, alreadyRefundedAmount: 0 });
+  assert.equal(failedTx.valid, false);
+});
+
+// 20. Reconciliation report detects matches, missing records, amount and status mismatches
+runTest('Reconciliation report detects unmatched records and amount/status mismatches', () => {
+  const rep = computeReconciliationReport(
+    [
+      { reference: 'REF-MATCH', amountSubunit: 10000, currency: 'KES', status: 'success' },
+      { reference: 'REF-ONLY-PS', amountSubunit: 5000, currency: 'KES', status: 'success' },
+      { reference: 'REF-AMT', amountSubunit: 12000, currency: 'KES', status: 'success' },
+      { reference: 'REF-STAT', amountSubunit: 7000, currency: 'KES', status: 'success' },
+    ],
+    [
+      { reference: 'REF-MATCH', amount: 100, currency: 'KES', status: 'success' },
+      { reference: 'REF-ONLY-FS', amount: 80, currency: 'KES', status: 'success' },
+      { reference: 'REF-AMT', amount: 100, currency: 'KES', status: 'success' },
+      { reference: 'REF-STAT', amount: 70, currency: 'KES', status: 'pending' },
+    ]
+  );
+  assert.equal(rep.matchedCount, 1);
+  assert.equal(rep.unmatchedInFirestore.length, 1);
+  assert.equal(rep.unmatchedInPaystack.length, 1);
+  assert.equal(rep.amountMismatches.length, 1);
+  assert.equal(rep.statusMismatches.length, 1);
+});
+
+// 21. Commercial Control withdrawal fees: 25% default, 0% waiver ignores minFee, fixed, combined, currency override
+runTest('Commercial Control computes 25% default, exact 0% waiver, fixed, combined, and currency overrides', () => {
+  const def = computeCommercialWithdrawalFee(1000, 'KES', DEFAULT_COMMERCIAL_SETTINGS);
+  assert.equal(def.appliedFee, 250);
+  assert.equal(def.payableAmount, 750);
+  assert.equal(def.isZeroFee, false);
+
+  const waived = computeCommercialWithdrawalFee(1000, 'KES', {
+    ...DEFAULT_COMMERCIAL_SETTINGS,
+    withdrawalFeeType: 'percentage',
+    withdrawalPercentageFee: 0,
+    withdrawalMinFee: 50,
+  });
+  assert.equal(waived.appliedFee, 0);
+  assert.equal(waived.payableAmount, 1000);
+  assert.equal(waived.isZeroFee, true);
+
+  const combined = computeCommercialWithdrawalFee(1000, 'KES', {
+    ...DEFAULT_COMMERCIAL_SETTINGS,
+    withdrawalFeeType: 'combined',
+    withdrawalPercentageFee: 10,
+    withdrawalFixedFee: 25,
+    withdrawalMinFee: 0,
+    withdrawalMaxFee: 0,
+  });
+  assert.equal(combined.appliedFee, 125);
+  assert.equal(combined.payableAmount, 875);
+
+  const ngOverride = computeCommercialWithdrawalFee(10000, 'NGN', {
+    ...DEFAULT_COMMERCIAL_SETTINGS,
+    currencyFees: {
+      NGN: { feeType: 'percentage', percentageFee: 5, fixedFee: 0, minFee: 0, maxFee: 300, minWithdrawal: 500, maxWithdrawal: 500000 },
+    },
+  });
+  assert.equal(ngOverride.appliedFee, 300);
+  assert.equal(ngOverride.payableAmount, 9700);
+});
+
+// 22. Commercial Control audit diff skips metadata timestamps
+runTest('Commercial settings diff tracks changed fields and ignores updatedAt/updatedBy', () => {
+  const diff = computeCommercialSettingsDiff(
+    { ...DEFAULT_COMMERCIAL_SETTINGS, updatedAt: 't1', updatedBy: 'a' },
+    { ...DEFAULT_COMMERCIAL_SETTINGS, withdrawalPercentageFee: 0, activationFeeKes: 0, updatedAt: 't2', updatedBy: 'b' }
+  );
+  assert.equal(diff.length, 2);
+  assert.equal(diff.some((d) => d.field === 'withdrawalPercentageFee' && d.previousValue === 25 && d.newValue === 0), true);
+  assert.equal(diff.some((d) => d.field === 'activationFeeKes' && d.previousValue === 50 && d.newValue === 0), true);
+});
+
+// 23. Commercial Control access enforcement (registration, activation, premium, free grants)
+runTest('Commercial access evaluator enforces closed/invite-only registration, paid activation, and free grants', () => {
+  const closed = evaluateCommercialAccess({
+    settings: { ...DEFAULT_COMMERCIAL_SETTINGS, registrationStatus: 'closed' },
+    action: 'register',
+  });
+  assert.equal(closed.allowed, false);
+
+  const inviteNoToken = evaluateCommercialAccess({
+    settings: { ...DEFAULT_COMMERCIAL_SETTINGS, registrationStatus: 'invitation_only' },
+    action: 'register',
+    hasInvitation: false,
+  });
+  assert.equal(inviteNoToken.allowed, false);
+
+  const paidWall = evaluateCommercialAccess({
+    settings: { ...DEFAULT_COMMERCIAL_SETTINGS, registrationMode: 'paid', activationFeeKes: 50 },
+    action: 'enter_workspace',
+    workplaceActivated: false,
+  });
+  assert.equal(paidWall.allowed, false);
+  assert.equal(paidWall.paymentRequired, true);
+  assert.equal(paidWall.chargeType, 'activation');
+  assert.equal(paidWall.amountDue, 50);
+
+  const freeGrant = evaluateCommercialAccess({
+    settings: { ...DEFAULT_COMMERCIAL_SETTINGS, registrationMode: 'paid', activationFeeKes: 50 },
+    action: 'enter_workspace',
+    workplaceActivated: false,
+    hasFreeRegistrationGrant: true,
+  });
+  assert.equal(freeGrant.allowed, true);
+  assert.equal(freeGrant.paymentRequired, false);
+
+  const premWall = evaluateCommercialAccess({
+    settings: {
+      ...DEFAULT_COMMERCIAL_SETTINGS,
+      premiumEnabled: true,
+      premiumIsFree: false,
+      premiumPriceKes: 300,
+      enforcementStage: 'before_posting_tasks',
+    },
+    action: 'post_task',
+    hasActivePremium: false,
+  });
+  assert.equal(premWall.allowed, false);
+  assert.equal(premWall.chargeType, 'premium');
+  assert.equal(premWall.amountDue, 300);
+
+  const expiredPromo = evaluateCommercialAccess({
+    settings: {
+      ...DEFAULT_COMMERCIAL_SETTINGS,
+      premiumEnabled: true,
+      premiumIsFree: false,
+      globalFreePremium: true,
+      globalFreePremiumExpiresAt: '2026-01-01T00:00:00.000Z',
+    },
+    action: 'access_premium',
+    nowMs: Date.parse('2026-12-30T00:00:00.000Z'),
+  });
+  assert.equal(expiredPromo.allowed, false);
 });
 
 const failed = results.filter((r) => !r.passed);

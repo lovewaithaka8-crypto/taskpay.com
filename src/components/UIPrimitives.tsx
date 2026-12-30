@@ -59,6 +59,14 @@ export function StatusText({ status }: { status?: string }) {
   );
 }
 
+export function StatusBadge({ label, className = '' }: { label: string; className?: string }) {
+  return (
+    <span className={`text-xs font-semibold whitespace-nowrap ${className}`}>
+      {label}
+    </span>
+  );
+}
+
 export function EmptyState({
   title,
   description,

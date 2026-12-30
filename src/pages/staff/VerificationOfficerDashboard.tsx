@@ -64,8 +64,8 @@ export function VerificationOfficerDashboard() {
         title: status === 'active' ? 'Account Verified & Approved' : 'Account Suspended',
         message:
           status === 'active'
-            ? 'Your student registration has been verified. You now have access to assignments and video campaigns.'
-            : 'Your student account was flagged and suspended pending compliance review.',
+            ? 'Your client registration has been verified. You now have access to assignments and video campaigns.'
+            : 'Your client account was flagged and suspended pending compliance review.',
         category: 'account',
       });
       await logAuditEvent({
@@ -107,22 +107,22 @@ export function VerificationOfficerDashboard() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Student Verification Workplace"
-        subtitle="Review registration details, verify legitimate student accounts, and flag or suspend suspicious registrations."
+        title="Client Verification Workplace"
+        subtitle="Review registration details, verify legitimate client accounts, and flag or suspend suspicious registrations."
         action={
           <Link
             to="/staff/students"
             className="inline-flex items-center gap-2 rounded-xl bg-[#0D1726] border border-white/[0.1] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#00D98B]/50 whitespace-nowrap"
           >
             <UserCheck className="w-4 h-4 text-[#00D98B]" />
-            Full Student Directory
+            Full Client Directory
           </Link>
         }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricBlock label="Pending Verification" value={pending.length} hint="Awaiting approval" accent="blue" />
-        <MetricBlock label="Verified Active" value={activeCount} hint="Approved students" accent="emerald" />
+        <MetricBlock label="Verified Active" value={activeCount} hint="Approved clients" accent="emerald" />
         <MetricBlock label="Suspended" value={suspendedCount} hint="Restricted accounts" />
         <MetricBlock label="Suspicious Indicators" value={suspicious.length} hint="Missing phone / high ref cluster" accent="purple" />
       </div>
@@ -131,14 +131,14 @@ export function VerificationOfficerDashboard() {
         <div className="px-6 py-4 border-b border-white/[0.08] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-[#00D98B]" />
           <h2 className="text-base font-bold text-[#F8FAFC]">
-            Pending Student Registrations ({pending.length})
+            Pending Client Registrations ({pending.length})
           </h2>
         </div>
         {pending.length === 0 ? (
           <div className="p-6">
             <EmptyState
               title="Verification queue clear"
-              description="All student registrations have been reviewed."
+              description="All client registrations have been reviewed."
             />
           </div>
         ) : (
@@ -146,7 +146,7 @@ export function VerificationOfficerDashboard() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-[#64748B] border-b border-white/[0.07]">
-                  <th className="px-5 py-3 font-medium">Student</th>
+                  <th className="px-5 py-3 font-medium">Client</th>
                   <th className="px-5 py-3 font-medium">Phone / Country</th>
                   <th className="px-5 py-3 font-medium">Institution</th>
                   <th className="px-5 py-3 font-medium">Registered</th>

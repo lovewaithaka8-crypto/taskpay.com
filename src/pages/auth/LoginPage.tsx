@@ -31,7 +31,7 @@ function mapAuthError(err: unknown): string {
     return 'Incorrect email or password. Please check your credentials and try again.';
   }
   if (combined.includes('auth/user-not-found')) {
-    return 'No account is registered with that email address. Students can create an account below.';
+    return 'No account is registered with that email address. Clients can create an account below.';
   }
   if (combined.includes('auth/invalid-email')) {
     return 'Please enter a valid email address.';
@@ -120,7 +120,7 @@ export function LoginPage() {
       result.effectivePermissions
     );
 
-    const roleLabel = ROLE_LABELS[result.effectiveRole] || 'Student';
+    const roleLabel = ROLE_LABELS[result.effectiveRole] || 'Client';
     pushToast(`Signed in as ${roleLabel}.`, 'success');
 
     // Only honor "from" when it matches the user's verified role boundary
@@ -189,7 +189,7 @@ export function LoginPage() {
             Sign In to TASKPAY
           </h1>
           <p className="text-sm text-[#94A3B8] mt-1 leading-relaxed">
-            Access your Client, Worker, Agent, or Student workplace — your authorized dashboard loads automatically.
+            Access your Client, Worker, or Agent workplace — your authorized dashboard loads automatically.
           </p>
         </div>
 
@@ -295,9 +295,9 @@ export function LoginPage() {
 
         <div className="mt-6 pt-5 border-t border-white/[0.07] space-y-3 text-center">
           <p className="text-xs text-[#94A3B8]">
-            New student?{' '}
+            New client?{' '}
             <Link to="/register" className="text-[#00D98B] font-semibold hover:underline">
-              Create student account
+              Create client account
             </Link>
           </p>
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#64748B]">

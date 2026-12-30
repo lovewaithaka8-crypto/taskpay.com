@@ -75,3 +75,25 @@ export async function uploadCampaignVideo(campaignId: string, file: File): Promi
   await uploadBytes(storageRef, file, { contentType: file.type });
   return getDownloadURL(storageRef);
 }
+
+export async function uploadComplaintAttachment(
+  clientId: string,
+  complaintId: string,
+  file: File
+): Promise<{ url: string; name: string }> {
+  return uploadValidatedDocument(`complaints/${clientId}/${complaintId}`, file, 10);
+}
+
+export async function uploadReviewAvatar(clientId: string, file: File): Promise<string> {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  if (file.type && !allowed.includes(file.type)) {
+    throw new Error('Upload a valid profile photo (JPG, PNG, or WebP).');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Profile photo must be 5 MB or smaller.');
+  }
+  const safeName = `avatar_${Date.now()}_${cleanFileName(file.name)}`;
+  const storageRef = ref(storage, `reviews/${clientId}/${safeName}`);
+  await uploadBytes(storageRef, file, { contentType: file.type || 'image/png' });
+  return getDownloadURL(storageRef);
+}

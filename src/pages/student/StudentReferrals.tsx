@@ -64,7 +64,7 @@ export function StudentReferrals() {
     <div className="space-y-8">
       <PageHeader
         title="Referral Programme"
-        subtitle={`Share your unique link. Commissions (${formatMoney(settings.referralCommission, settings.currency)}) are awarded only after invited students qualify and pass admin approval — never for clicks alone.`}
+        subtitle={`Share your unique link. Commissions (${formatMoney(settings.referralCommission, settings.currency)}) are awarded only after invited clients qualify and pass admin approval — never for clicks alone.`}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -98,7 +98,7 @@ export function StudentReferrals() {
         {referrals.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              title="No referred students yet"
+              title="No referred clients yet"
               description="Share your referral link with classmates. Self-referrals and duplicate accounts are automatically blocked."
             />
           </div>
@@ -107,7 +107,7 @@ export function StudentReferrals() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-[#64748B] border-b border-white/[0.07]">
-                  <th className="px-5 py-3 font-medium">Invited Student</th>
+                  <th className="px-5 py-3 font-medium">Invited Client</th>
                   <th className="px-5 py-3 font-medium">Joined</th>
                   <th className="px-5 py-3 font-medium">Status</th>
                   <th className="px-5 py-3 font-medium text-right">Commission</th>
@@ -117,7 +117,7 @@ export function StudentReferrals() {
                 {referrals.map((r) => (
                   <tr key={r.id}>
                     <td className="px-5 py-3.5 text-xs">
-                      <p className="font-medium text-[#F8FAFC]">{r.referredStudentName || 'Student'}</p>
+                      <p className="font-medium text-[#F8FAFC]">{r.referredStudentName || 'Client'}</p>
                       <p className="text-[#94A3B8]">{r.referredStudentEmail}</p>
                     </td>
                     <td className="px-5 py-3.5 text-xs text-[#94A3B8] tabular-nums">{formatDate(r.createdAt)}</td>

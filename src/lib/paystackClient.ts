@@ -181,3 +181,136 @@ export async function reviewPaystackWithdrawal(params: {
     body: params,
   });
 }
+
+export async function fetchPaymentChannels(country: 'KE' | 'NG' | 'GH' | 'ZA') {
+  return apiRequest<import('./types').PaystackChannelsResponse>(
+    `/api/payments/channels?country=${encodeURIComponent(country)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function initializeUnifiedDeposit(params: {
+  country: 'KE' | 'NG' | 'GH' | 'ZA';
+  channel: string;
+  amount: number;
+  phone?: string;
+}): Promise<{
+  flow: 'mpesa_stk' | 'hosted_checkout';
+  reference: string;
+  status?: string;
+  paystackStatus?: string;
+  phone?: string;
+  amount: number;
+  currency: string;
+  instructions?: string;
+  expiresAt?: string;
+  authorizationUrl?: string;
+  accessCode?: string;
+}> {
+  return apiRequest('/api/payments/deposits/initialize', {
+    method: 'POST',
+    authRequired: true,
+    body: params,
+  });
+}
+
+export async function verifyUnifiedDeposit(reference: string): Promise<{
+  verified: boolean;
+  alreadyProcessed?: boolean;
+  status: string;
+  reference: string;
+  amount?: number;
+  currency?: string;
+  message?: string;
+}> {
+  return apiRequest('/api/payments/deposits/verify', {
+    method: 'POST',
+    authRequired: true,
+    body: { reference },
+  });
+}
+
+export async function fetchMyDva(): Promise<{
+  eligible: boolean;
+  dvaEnabled: boolean;
+  note?: string;
+  reason?: string;
+  account: import('./types').DedicatedVirtualAccountRecord | null;
+}> {
+  return apiRequest('/api/payments/dva/me', { method: 'GET', authRequired: true });
+}
+
+export async function requestMyDva(params: {
+  country: 'NG';
+  firstName: string;
+  lastName: string;
+  phone: string;
+  preferredBank?: string;
+  bvn?: string;
+  consentAccepted: boolean;
+}): Promise<{ status: string; customerCode?: string; message?: string }> {
+  return apiRequest('/api/payments/dva/request', {
+    method: 'POST',
+    authRequired: true,
+    body: params,
+  });
+}
+
+export async function requeryDva(userId?: string): Promise<{
+  ok: boolean;
+  message: string;
+  lastRequeriedAt: string;
+}> {
+  return apiRequest('/api/payments/dva/requery', {
+    method: 'POST',
+    authRequired: true,
+    body: userId ? { userId } : {},
+  });
+}
+
+export async function fetchFinanceOverview(): Promise<import('./types').PaystackFinanceOverview> {
+  return apiRequest('/api/payments/admin/overview', {
+    method: 'GET',
+    authRequired: true,
+  });
+}
+
+export async function initiateAdminRefund(params: {
+  reference: string;
+  amount?: number;
+  reason: string;
+}): Promise<{
+  refundId: string;
+  reference: string;
+  amount: number;
+  currency: string;
+  isPartial: boolean;
+  status: string;
+}> {
+  return apiRequest('/api/payments/admin/refunds/initiate', {
+    method: 'POST',
+    authRequired: true,
+    body: params,
+  });
+}
+
+export async function adminAdjustWallet(params: {
+  userId: string;
+  direction: 'credit' | 'debit';
+  amount: number;
+  reason: string;
+}): Promise<{ id: string; userId: string; availableBalance: number; currency: string }> {
+  return apiRequest('/api/payments/admin/wallet-adjust', {
+    method: 'POST',
+    authRequired: true,
+    body: params,
+  });
+}
+
+export async function runPaystackReconciliation(): Promise<import('./types').PaystackReconciliationReport> {
+  return apiRequest('/api/payments/admin/reconcile', {
+    method: 'POST',
+    authRequired: true,
+  });
+}
+

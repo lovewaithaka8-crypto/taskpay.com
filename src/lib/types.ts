@@ -25,7 +25,8 @@ export type AccountStatus =
   | 'active'
   | 'rejected'
   | 'restricted'
-  | 'suspended';
+  | 'suspended'
+  | 'deactivated';
 
 export type AssignmentStatus = 'draft' | 'open' | 'paused' | 'closed' | 'archived';
 
@@ -758,6 +759,9 @@ export interface PaystackIntegrationStatus {
   paystackPublicConfigured: boolean;
   paystackWebhookSecretConfigured: boolean;
   paystackTransfersEnabledEnv: boolean;
+  paystackDvaEnabledEnv?: boolean;
+  paystackAirtelEnabledEnv?: boolean;
+  keyMode?: 'live' | 'test' | 'unconfigured';
   firebaseProjectIdConfigured: boolean;
   firebaseAdminFirestoreConfigured: boolean;
   appBaseUrlConfigured: boolean;
@@ -765,6 +769,7 @@ export interface PaystackIntegrationStatus {
   missingEnvVars: string[];
   readyForLiveCollections: boolean;
   readyForLiveWithdrawals: boolean;
+  readyForDva?: boolean;
 }
 
 export interface ActivationPaymentRecord {
@@ -797,18 +802,123 @@ export interface PaystackTransactionRecord {
   userId: string;
   userEmail?: string;
   phone?: string;
-  type: 'workplace_activation' | 'withdrawal_request';
+  country?: string;
+  type: 'workplace_activation' | 'withdrawal_request' | 'wallet_deposit' | 'dva_deposit' | string;
   provider: string;
   amountKes: number;
+  amount?: number;
   chargeKes: number;
   netKes: number;
   currency: string;
   status: string;
   channel?: string;
+  refundedAmount?: number;
+  refundStatus?: string;
   paystackTransactionId?: string;
   failureReason?: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface DedicatedVirtualAccountRecord {
+  id: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  customerCode: string;
+  country: string;
+  currency: string;
+  preferredBank?: string;
+  bankName?: string;
+  bankSlug?: string;
+  accountNumber?: string;
+  accountNumberMasked?: string;
+  accountName?: string;
+  status: string;
+  identificationStatus?: string;
+  failureReason?: string;
+  lastRequeriedAt?: string;
+  assignedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface WalletDepositRecord {
+  id: string;
+  reference: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  phone?: string;
+  country: string;
+  currency: string;
+  amount: number;
+  channel: string;
+  flow: string;
+  status: string;
+  instructions?: string;
+  expiresAt?: string;
+  verifiedServerSide?: boolean;
+  failureReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PaystackCountryChannel {
+  id: 'mpesa_stk' | 'card' | 'airtel_money' | 'bank_transfer' | 'dedicated_virtual_account';
+  label: string;
+  description: string;
+  paystackChannel: string;
+  available: boolean;
+  reason?: string;
+}
+
+export interface PaystackChannelsResponse {
+  country: 'KE' | 'NG' | 'GH' | 'ZA';
+  countryName: string;
+  currency: 'KES' | 'NGN' | 'GHS' | 'ZAR';
+  currencySymbol: string;
+  minDeposit: number;
+  maxDeposit: number;
+  dvaEligible: boolean;
+  channels: PaystackCountryChannel[];
+  supportedCountries: Array<{
+    country: 'KE' | 'NG' | 'GH' | 'ZA';
+    countryName: string;
+    currency: string;
+    currencySymbol: string;
+  }>;
+  keyMode: 'live' | 'test' | 'unconfigured';
+}
+
+export interface PaystackReconciliationReport {
+  id: string;
+  gateway: string;
+  checkedPaystackCount: number;
+  checkedFirestoreCount: number;
+  matchedCount: number;
+  unmatchedInFirestore: Array<{ reference: string; currency: string; paystackAmount?: number; paystackStatus?: string; issue: string }>;
+  unmatchedInPaystack: Array<{ reference: string; currency: string; firestoreAmount?: number; firestoreStatus?: string; issue: string }>;
+  amountMismatches: Array<{ reference: string; currency: string; paystackAmount?: number; firestoreAmount?: number; issue: string }>;
+  statusMismatches: Array<{ reference: string; currency: string; paystackStatus?: string; firestoreStatus?: string; issue: string }>;
+  runByEmail?: string;
+  createdAt: string;
+}
+
+export interface PaystackFinanceOverview {
+  integration: PaystackIntegrationStatus;
+  persistenceConfigured: boolean;
+  metrics: {
+    totalVerifiedDeposits: number;
+    totalWithdrawals: number;
+    pendingWithdrawals: number;
+    successfulTransfers: number;
+    failedTransactions: number;
+    refundTotals: number;
+    assignedDvas: number;
+    webhookFailures: number;
+  };
+  latestReconciliation: PaystackReconciliationReport | null;
 }
 
 export interface PaystackWithdrawalRequest {

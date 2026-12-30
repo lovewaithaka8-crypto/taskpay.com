@@ -7,7 +7,7 @@ const POLICIES = [
   {
     title: 'Terms and Conditions',
     path: '/terms',
-    description: 'Platform rules governing student accounts, earning eligibility, verification, and academic integrity.',
+    description: 'Platform rules governing client accounts, earning eligibility, verification, and academic integrity.',
     icon: <FileText className="w-5 h-5 text-[#00D98B]" />,
   },
   {
@@ -17,9 +17,9 @@ const POLICIES = [
     icon: <Lock className="w-5 h-5 text-[#38BDF8]" />,
   },
   {
-    title: 'Student Guidelines',
+    title: 'Client Guidelines',
     path: '/policies/guidelines',
-    description: 'Conduct standards expected of every registered student across tasks, videos, and support.',
+    description: 'Conduct standards expected of every registered client across tasks, videos, and support.',
     icon: <BookOpen className="w-5 h-5 text-[#8B5CF6]" />,
   },
   {
@@ -43,7 +43,7 @@ const POLICIES = [
   {
     title: 'Referral Policy',
     path: '/policies/referrals',
-    description: 'Qualification rules and fair-use standards governing the student referral programme.',
+    description: 'Qualification rules and fair-use standards governing the client referral programme.',
     icon: <Users className="w-5 h-5 text-[#8B5CF6]" />,
   },
 ];
@@ -53,7 +53,7 @@ export function LegalPoliciesCentrePage() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
       <PageHeader
         title="Legal & Policies Centre"
-        subtitle="Review every policy governing student accounts, earning activities, privacy protection, and withdrawals on TASKPAY.COM."
+        subtitle="Review every policy governing client accounts, earning activities, privacy protection, and withdrawals on TASKPAY.COM."
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

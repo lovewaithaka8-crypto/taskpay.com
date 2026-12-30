@@ -42,7 +42,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
 };
 
 export const ROLE_LABELS: Record<string, string> = {
-  student: 'Student',
+  student: 'Client',
   client: 'Client',
   worker: 'Worker / Service Provider',
   agent: 'Agent',
@@ -53,8 +53,8 @@ export const ROLE_LABELS: Record<string, string> = {
   video_campaign_manager: 'Video Campaign Manager',
   video_reviewer: 'Video Reviewer',
   finance_officer: 'Finance Officer',
-  support_agent: 'Student Support Agent',
-  verification_officer: 'Student Verification Officer',
+  support_agent: 'Client Support Agent',
+  verification_officer: 'Client Verification Officer',
   compliance_officer: 'Reports & Compliance Officer',
 };
 
@@ -134,7 +134,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
 export const DEFAULT_EMAIL_TEMPLATES: Record<string, { subject: string; body: string }> = {
   welcome: {
     subject: 'Welcome to TASKPAY.COM',
-    body: 'Hello {{name}},\n\nYour student account has been created. Please verify your email address to access the platform.',
+    body: 'Hello {{name}},\n\nYour client account has been created. Please verify your email address to access the platform.',
   },
   email_verification: {
     subject: 'Verify your TASKPAY.COM email address',
@@ -208,7 +208,7 @@ We collect your name, email address, phone number, country, institution (optiona
 Your information is used strictly to verify identity, review tasks and video completions, credit your wallet ledger, process withdrawals, prevent fraud, and provide customer support.
 
 3. Data Isolation & Protection
-Personal records, wallets, and uploaded documents are protected through Firebase Authentication and strict role-based security rules. We never sell student personal information to third parties.
+Personal records, wallets, and uploaded documents are protected through Firebase Authentication and strict role-based security rules. We never sell client personal information to third parties.
 
 4. Audit & Retention
 Financial transactions and administrative actions are permanently logged for reconciliation, security auditing, and dispute resolution.`,
@@ -218,7 +218,7 @@ Financial transactions and administrative actions are permanently logged for rec
 4. Keep communication with reviewers and support staff respectful and clear.
 5. Never share your account password or attempt to create duplicate referral accounts.`,
   assignmentPolicy: `1. Only published, open assignments accept submissions.
-2. Students may upload PDF, DOC, DOCX, JPG, or PNG files within the configured file size limit.
+2. Clients may upload PDF, DOC, DOCX, JPG, or PNG files within the configured file size limit.
 3. Submission statuses move from Submitted -> Under Review -> Correction Required / Approved / Rejected -> Paid.
 4. Wallet credits are issued exclusively after authorized reviewer approval using duplicate-safe ledger entries.
 5. Assignments must never be used to commit plagiarism, exam impersonation, or academic dishonesty.`,
@@ -232,7 +232,7 @@ Financial transactions and administrative actions are permanently logged for rec
 3. Foreign currency payments and payouts display the exchange rate, provider fees, conversion fees, and estimated received amount prior to confirmation.
 4. Withdrawals move through Pending -> Under Review -> Approved -> Processing -> Paid (or Failed / Rejected / Cancelled).
 5. A withdrawal is never marked Paid by approving alone; finance records a verified payout reference confirming completion.`,
-  referralPolicy: `1. Every registered student receives a unique referral code and link.
+  referralPolicy: `1. Every registered client receives a unique referral code and link.
 2. Self-referrals, duplicate accounts, and click-only manipulation are strictly prohibited.
 3. Commissions are never awarded for clicks or unverified signups; referrals must meet qualification requirements and receive administrative approval.
 4. Super Admin may adjust commission amounts, limits, or programme availability at any time.`,
@@ -309,10 +309,18 @@ export function getStatusColorClass(status?: string): string {
     case 'resubmitted':
     case 'qualified':
     case 'paused':
+    case 'new':
+    case 'watching':
+    case 'assessment_in_progress':
+    case 'awaiting_review':
+    case 'awaiting_signature':
+    case 'awaiting_client_response':
       return 'text-[#38BDF8]';
     case 'correction_required':
     case 'correction_requested':
+    case 'corrections_required':
     case 'restricted':
+    case 'escalated':
       return 'text-amber-400';
     case 'suspended':
     case 'rejected':
@@ -320,6 +328,7 @@ export function getStatusColorClass(status?: string): string {
     case 'disputed':
     case 'failed':
     case 'flagged':
+    case 'assessment_failed':
       return 'text-rose-400';
     case 'closed':
     case 'archived':

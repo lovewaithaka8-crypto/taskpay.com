@@ -11,6 +11,31 @@ import {
   handleVerifyActivation,
 } from './server/paystackCore.js';
 import {
+  handleAdminInitiateRefund,
+  handleAdminWalletAdjust,
+  handleEnsurePaystackCustomer,
+  handleFinanceOverview,
+  handleGetBanks,
+  handleGetMyDva,
+  handleGetPaymentChannels,
+  handleInitializeDeposit,
+  handleRequeryDva,
+  handleRequestDva,
+  handleRunReconciliation,
+  handleVerifyDeposit,
+} from './server/paystackInfra.js';
+import {
+  handleAdminCreateAccessGrant,
+  handleAdminGetCommercialControl,
+  handleAdminManagePremium,
+  handleAdminRevokeAccessGrant,
+  handleAdminSaveCommercialSettings,
+  handleGetPublicCommercialPolicy,
+  handleInitializePremiumCheckout,
+  handleVerifyPremiumCheckout,
+  handleWithdrawalFeePreview,
+} from './server/commercialCore.js';
+import {
   getEmailProviderStatus,
   handleEmailAdminPreview,
   handleEmailAdminRetry,
@@ -83,6 +108,121 @@ async function startServer() {
   // Super Admin approve / reject / initiate Paystack transfer
   app.post('/api/payments/withdrawals/review', async (req: Request, res: Response) => {
     const result = await handleAdminReviewWithdrawal(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  // Supported country/currency payment channels (honest merchant capability matrix)
+  app.get('/api/payments/channels', async (req: Request, res: Response) => {
+    const country = typeof req.query['country'] === 'string' ? req.query['country'] : 'KE';
+    const result = await handleGetPaymentChannels(country);
+    res.status(result.status).json(result.body);
+  });
+
+  // Live supported banks list from Paystack
+  app.get('/api/payments/banks', async (req: Request, res: Response) => {
+    const country = typeof req.query['country'] === 'string' ? req.query['country'] : 'KE';
+    const currency = typeof req.query['currency'] === 'string' ? req.query['currency'] : undefined;
+    const result = await handleGetBanks(country, currency);
+    res.status(result.status).json(result.body);
+  });
+
+  // Paystack customer creation (requires explicit consent)
+  app.post('/api/payments/customer/ensure', async (req: Request, res: Response) => {
+    const result = await handleEnsurePaystackCustomer(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  // Unified wallet deposits (M-PESA STK Push + Hosted Checkout)
+  app.post('/api/payments/deposits/initialize', async (req: Request, res: Response) => {
+    const result = await handleInitializeDeposit(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/deposits/verify', async (req: Request, res: Response) => {
+    const result = await handleVerifyDeposit(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  // Dedicated Virtual Accounts (strictly NGN / approved merchants only)
+  app.get('/api/payments/dva/me', async (req: Request, res: Response) => {
+    const result = await handleGetMyDva(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/dva/request', async (req: Request, res: Response) => {
+    const result = await handleRequestDva(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/dva/requery', async (req: Request, res: Response) => {
+    const result = await handleRequeryDva(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  // Finance Control Centre admin APIs
+  app.get('/api/payments/admin/overview', async (req: Request, res: Response) => {
+    const result = await handleFinanceOverview(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/admin/refunds/initiate', async (req: Request, res: Response) => {
+    const result = await handleAdminInitiateRefund(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/admin/wallet-adjust', async (req: Request, res: Response) => {
+    const result = await handleAdminWalletAdjust(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/admin/reconcile', async (req: Request, res: Response) => {
+    const result = await handleRunReconciliation(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  // TASKPAY Commercial Control (Registration, Premium, Enforcement, Withdrawal Fees, Free Access Grants)
+  app.get('/api/commercial/policy', async (_req: Request, res: Response) => {
+    const result = await handleGetPublicCommercialPolicy();
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/withdrawal-preview', async (req: Request, res: Response) => {
+    const result = await handleWithdrawalFeePreview(req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.get('/api/commercial/admin/settings', async (req: Request, res: Response) => {
+    const result = await handleAdminGetCommercialControl(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/admin/settings', async (req: Request, res: Response) => {
+    const result = await handleAdminSaveCommercialSettings(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/admin/grants', async (req: Request, res: Response) => {
+    const result = await handleAdminCreateAccessGrant(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/admin/grants/revoke', async (req: Request, res: Response) => {
+    const result = await handleAdminRevokeAccessGrant(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/admin/premium/manage', async (req: Request, res: Response) => {
+    const result = await handleAdminManagePremium(req.headers.authorization, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/premium/initialize', async (req: Request, res: Response) => {
+    const result = await handleInitializePremiumCheckout(req.headers.authorization);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/commercial/premium/verify', async (req: Request, res: Response) => {
+    const result = await handleVerifyPremiumCheckout(req.headers.authorization, req.body);
     res.status(result.status).json(result.body);
   });
 

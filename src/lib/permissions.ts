@@ -21,6 +21,12 @@ export type PermissionKey =
   | 'manage_students'
   | 'verify_students'
   | 'suspend_accounts'
+  | 'manage_client_restrictions'
+  | 'approve_high_risk_actions'
+  | 'manage_entitlements'
+  | 'manage_investigations'
+  | 'manage_admin_notes'
+  | 'send_client_communications'
   // Financial & Wallets
   | 'view_finance'
   | 'view_wallets'
@@ -86,6 +92,12 @@ export const ALL_PERMISSIONS: PermissionMeta[] = [
   { key: 'manage_students', label: 'Manage Students', description: 'Inspect student profiles, history, and administrative notes', group: 'Students & Verification' },
   { key: 'verify_students', label: 'Verify Student Accounts', description: 'Approve pending student registrations and flag suspicious ones', group: 'Students & Verification' },
   { key: 'suspend_accounts', label: 'Suspend Accounts', description: 'Temporarily suspend or reactivate non-compliant accounts', group: 'Students & Verification', restricted: true },
+  { key: 'manage_client_restrictions', label: 'Manage Client Restrictions', description: 'Apply or lift feature-level client account restrictions and warnings', group: 'Students & Verification', restricted: true },
+  { key: 'approve_high_risk_actions', label: 'Approve High-Risk Actions', description: 'Act as second approver for wallet adjustments, reversals, overrides, and deletions', group: 'Restricted Governance', restricted: true },
+  { key: 'manage_entitlements', label: 'Manage Premium & Waivers', description: 'Grant, extend, waive, or revoke client premium plans and fee waivers', group: 'Students & Verification', restricted: true },
+  { key: 'manage_investigations', label: 'Manage Security Investigations', description: 'Open, record evidence, and resolve client security investigations', group: 'Support & Compliance', restricted: true },
+  { key: 'manage_admin_notes', label: 'Manage Private Client Notes', description: 'Create and view internal staff-only notes hidden from clients', group: 'Students & Verification' },
+  { key: 'send_client_communications', label: 'Send Client Communications', description: 'Send targeted notifications and email notices directly to clients', group: 'Support & Compliance' },
 
   // Finance & Payments
   { key: 'view_finance', label: 'View Finance Centre', description: 'Read financial summaries and reconciliation tables', group: 'Finance & Payments' },
@@ -148,6 +160,10 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'review_videos',
     'manage_students',
     'verify_students',
+    'manage_client_restrictions',
+    'manage_entitlements',
+    'manage_admin_notes',
+    'send_client_communications',
     'manage_support',
     'send_notifications',
     'export_reports',
@@ -196,15 +212,19 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'view_wallets',
     'review_withdrawals',
     'approve_withdrawals',
+    'approve_high_risk_actions',
     'confirm_payments',
     'manage_withdrawals',
     'manage_referrals',
+    'manage_admin_notes',
     'export_reports',
   ],
   support_agent: [
     'view_overview',
     'view_records',
     'manage_students',
+    'manage_admin_notes',
+    'send_client_communications',
     'manage_support',
     'gmail_view_inbox',
     'gmail_send_email',
@@ -216,12 +236,17 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'manage_students',
     'verify_students',
     'suspend_accounts',
+    'manage_client_restrictions',
+    'manage_investigations',
+    'manage_admin_notes',
   ],
   compliance_officer: [
     'view_overview',
     'view_records',
     'view_finance',
     'view_wallets',
+    'manage_investigations',
+    'manage_admin_notes',
     'export_reports',
     'view_audit_logs',
   ],

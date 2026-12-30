@@ -6,7 +6,7 @@ export function HowItWorksPage() {
   const steps = [
     {
       num: '01',
-      title: 'Create & Verify Your Student Account',
+      title: 'Create & Verify Your Client Account',
       body: 'Register with your accurate name, email, phone number, and country. Verify your email address. If manual registration approval is enabled, administrators review your profile before opening full access.',
     },
     {

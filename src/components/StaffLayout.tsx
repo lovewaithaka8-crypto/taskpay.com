@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  CreditCard,
   FileText,
   Home,
   LifeBuoy,
@@ -20,6 +21,8 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Sliders,
+  Star,
   UserCheck,
   Users,
   Video,
@@ -78,6 +81,12 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     requiredPermission: 'manage_videos',
   },
   {
+    to: '/staff/video-assessments',
+    label: 'Video Assessments',
+    icon: <Video className="w-4 h-4" />,
+    requiredPermission: 'review_videos',
+  },
+  {
     to: '/staff/verification',
     label: 'Verification Hub',
     icon: <UserCheck className="w-4 h-4" />,
@@ -102,6 +111,18 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     requiredPermission: 'view_finance',
   },
   {
+    to: '/staff/paystack',
+    label: 'Paystack Payments',
+    icon: <CreditCard className="w-4 h-4" />,
+    requiredPermission: 'view_finance',
+  },
+  {
+    to: '/staff/commercial-control',
+    label: 'Commercial Control',
+    icon: <Sliders className="w-4 h-4" />,
+    requiredPermission: 'view_finance',
+  },
+  {
     to: '/staff/wallets',
     label: 'Wallets',
     icon: <Wallet className="w-4 h-4" />,
@@ -118,6 +139,18 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     label: 'Referrals',
     icon: <Users className="w-4 h-4" />,
     requiredPermission: 'manage_referrals',
+  },
+  {
+    to: '/staff/complaints',
+    label: 'Complaints',
+    icon: <LifeBuoy className="w-4 h-4" />,
+    requiredPermission: 'manage_support',
+  },
+  {
+    to: '/staff/reviews',
+    label: 'Client Reviews',
+    icon: <Star className="w-4 h-4" />,
+    requiredPermission: 'manage_support',
   },
   {
     to: '/staff/support',
@@ -138,8 +171,14 @@ const STAFF_NAV_ITEMS: StaffNavItem[] = [
     requiredPermission: 'send_notifications',
   },
   {
+    to: '/staff/clients',
+    label: 'Client Management',
+    icon: <ShieldCheck className="w-4 h-4" />,
+    requiredPermission: 'manage_students',
+  },
+  {
     to: '/staff/students',
-    label: 'Students',
+    label: 'Clients',
     icon: <Users className="w-4 h-4" />,
     requiredPermission: 'manage_students',
   },

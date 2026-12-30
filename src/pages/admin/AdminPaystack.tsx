@@ -9,19 +9,32 @@ import {
   DEFAULT_PAYSTACK_CONFIG,
   PaystackApiError,
   adminVerifyPaymentReference,
+  fetchFinanceOverview,
   fetchPaystackStatus,
   reviewPaystackWithdrawal,
 } from '../../lib/paystackClient';
 import {
   ActivationPaymentRecord,
+  DedicatedVirtualAccountRecord,
   PaymentAuditLogRecord,
+  PaystackFinanceOverview,
   PaystackIntegrationStatus,
   PaystackPaymentConfig,
+  PaystackReconciliationReport,
   PaystackTransactionRecord,
   PaystackWebhookEventRecord,
   PaystackWithdrawalRequest,
+  WalletDepositRecord,
   WalletLedgerEntry,
 } from '../../lib/types';
+import {
+  PaystackDepositsPanel,
+  PaystackDvaAdminPanel,
+  PaystackOverviewPanel,
+  PaystackReconciliationPanel,
+  PaystackRefundsPanel,
+  PaystackWalletAdjustPanel,
+} from '../../components/finance/PaystackControlPanels';
 import {
   EmptyState,
   LoadingRows,
@@ -35,19 +48,31 @@ import {
 } from '../../components/UIPrimitives';
 
 type TabKey =
+  | 'overview'
+  | 'deposits'
   | 'activations'
   | 'withdrawals'
+  | 'dva'
   | 'transactions'
   | 'ledger'
+  | 'wallet_adjust'
+  | 'refunds'
+  | 'reconciliation'
   | 'webhooks'
   | 'audit'
   | 'settings';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'deposits', label: 'Deposits' },
   { key: 'activations', label: 'Activations' },
-  { key: 'withdrawals', label: 'Withdrawals (25%)' },
+  { key: 'withdrawals', label: 'Withdrawals' },
+  { key: 'dva', label: 'Virtual Accounts (NG)' },
   { key: 'transactions', label: 'Transactions' },
   { key: 'ledger', label: 'Wallet Ledger' },
+  { key: 'wallet_adjust', label: 'Wallet Adjust' },
+  { key: 'refunds', label: 'Refunds' },
+  { key: 'reconciliation', label: 'Reconciliation' },
   { key: 'webhooks', label: 'Webhooks' },
   { key: 'audit', label: 'Audit Logs' },
   { key: 'settings', label: 'Settings & Status' },
@@ -64,10 +89,15 @@ export function AdminPaystack() {
   const { isSuperAdmin, userRecord } = useAuth();
   const { pushToast } = usePlatform();
 
-  const [tab, setTab] = useState<TabKey>('activations');
+  const [tab, setTab] = useState<TabKey>('overview');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [busyRef, setBusyRef] = useState('');
+
+  const [overview, setOverview] = useState<PaystackFinanceOverview | null>(null);
+  const [deposits, setDeposits] = useState<WalletDepositRecord[]>([]);
+  const [dvas, setDvas] = useState<DedicatedVirtualAccountRecord[]>([]);
+  const [reconciliationReport, setReconciliationReport] = useState<PaystackReconciliationReport | null>(null);
 
   const [activations, setActivations] = useState<ActivationPaymentRecord[]>([]);
   const [withdrawals, setWithdrawals] = useState<PaystackWithdrawalRequest[]>([]);
@@ -82,8 +112,9 @@ export function AdminPaystack() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const [resStatus, ...fsResults] = await Promise.allSettled([
+    const [resStatus, resOverview, ...fsResults] = await Promise.allSettled([
       fetchPaystackStatus(),
+      fetchFinanceOverview(),
       getDocs(query(collection(db, 'activationPayments'), limit(200))),
       getDocs(query(collection(db, 'withdrawalRequests'), limit(200))),
       getDocs(query(collection(db, 'transactions'), limit(200))),
@@ -91,11 +122,18 @@ export function AdminPaystack() {
       getDocs(query(collection(db, 'paymentWebhookEvents'), limit(150))),
       getDocs(query(collection(db, 'paymentAuditLogs'), limit(200))),
       getDoc(doc(db, 'platformSettings', 'payments')),
+      getDocs(query(collection(db, 'walletDeposits'), limit(200))),
+      getDocs(query(collection(db, 'dedicatedVirtualAccounts'), limit(200))),
     ]);
 
     if (resStatus.status === 'fulfilled') {
       setConfig(resStatus.value.config);
       if (resStatus.value.integration) setIntegration(resStatus.value.integration);
+    }
+
+    if (resOverview.status === 'fulfilled') {
+      setOverview(resOverview.value);
+      if (resOverview.value.integration) setIntegration(resOverview.value.integration);
     }
 
     const byDate = <T extends { createdAt?: string }>(items: T[]) =>
@@ -122,6 +160,12 @@ export function AdminPaystack() {
     const cfgRes = fsResults[6];
     if (cfgRes.status === 'fulfilled' && cfgRes.value.exists()) {
       setConfig((prev) => ({ ...prev, ...(cfgRes.value.data() as Partial<PaystackPaymentConfig>) }));
+    }
+    if (fsResults[7].status === 'fulfilled') {
+      setDeposits(byDate(fsResults[7].value.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WalletDepositRecord, 'id'>) }))));
+    }
+    if (fsResults[8].status === 'fulfilled') {
+      setDvas(byDate(fsResults[8].value.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DedicatedVirtualAccountRecord, 'id'>) }))));
     }
 
     setLoading(false);
@@ -151,6 +195,12 @@ export function AdminPaystack() {
   const matches = (fields: Array<string | undefined>) =>
     !q || fields.some((f) => (f || '').toLowerCase().includes(q));
 
+  const filteredDeposits = deposits.filter((d) =>
+    matches([d.reference, d.userEmail, d.phone, d.country, d.currency, d.channel, d.status])
+  );
+  const filteredDvas = dvas.filter((d) =>
+    matches([d.userId, d.userEmail, d.customerCode, d.bankName, d.accountNumberMasked, d.status])
+  );
   const filteredActivations = activations.filter((a) =>
     matches([a.reference, a.userEmail, a.userName, a.phone, a.status, a.userId])
   );
@@ -298,7 +348,7 @@ export function AdminPaystack() {
         ))}
       </div>
 
-      {tab !== 'settings' && (
+      {!['overview', 'wallet_adjust', 'refunds', 'reconciliation', 'settings'].includes(tab) && (
         <div className="relative max-w-md">
           <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -308,6 +358,45 @@ export function AdminPaystack() {
             className={`${inputClass} pl-10 text-xs`}
           />
         </div>
+      )}
+
+      {tab === 'overview' && (
+        <PaystackOverviewPanel overview={overview} onRefresh={() => void loadAll()} />
+      )}
+
+      {tab === 'deposits' && <PaystackDepositsPanel deposits={filteredDeposits} />}
+
+      {tab === 'dva' && (
+        <PaystackDvaAdminPanel
+          dvas={filteredDvas}
+          dvaEnabled={Boolean(integration?.paystackDvaEnabledEnv)}
+          pushToast={pushToast}
+          onRefresh={() => void loadAll()}
+        />
+      )}
+
+      {tab === 'wallet_adjust' && (
+        <PaystackWalletAdjustPanel
+          isSuperAdmin={isSuperAdmin}
+          pushToast={pushToast}
+          onRefresh={() => void loadAll()}
+        />
+      )}
+
+      {tab === 'refunds' && (
+        <PaystackRefundsPanel
+          transactions={transactions}
+          pushToast={pushToast}
+          onRefresh={() => void loadAll()}
+        />
+      )}
+
+      {tab === 'reconciliation' && (
+        <PaystackReconciliationPanel
+          latest={reconciliationReport}
+          pushToast={pushToast}
+          onReport={(rep) => setReconciliationReport(rep)}
+        />
       )}
 
       {tab === 'activations' && (
@@ -689,11 +778,19 @@ export function AdminPaystack() {
             </div>
             {integration ? (
               <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between py-2 border-b border-white/[0.06]">
+                  <span className="font-mono text-[#CBD5E1]">Key Mode</span>
+                  <span className={`font-semibold uppercase ${integration.keyMode === 'live' ? 'text-[#00D98B]' : 'text-amber-300'}`}>
+                    {integration.keyMode || 'unconfigured'}
+                  </span>
+                </div>
                 {[
                   ['PAYSTACK_SECRET_KEY', integration.paystackSecretConfigured],
                   ['PAYSTACK_PUBLIC_KEY', integration.paystackPublicConfigured],
                   ['PAYSTACK_WEBHOOK_SECRET', integration.paystackWebhookSecretConfigured],
                   ['PAYSTACK_TRANSFERS_ENABLED="true"', integration.paystackTransfersEnabledEnv],
+                  ['PAYSTACK_DVA_ENABLED="true" (NG only)', Boolean(integration.paystackDvaEnabledEnv)],
+                  ['PAYSTACK_AIRTEL_ENABLED="true" (KE)', Boolean(integration.paystackAirtelEnabledEnv)],
                   ['FIREBASE_PROJECT_ID', integration.firebaseProjectIdConfigured],
                   ['Firebase Admin Firestore (client email + private key)', integration.firebaseAdminFirestoreConfigured],
                   ['APP_BASE_URL', integration.appBaseUrlConfigured],

@@ -8,6 +8,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { formatDateTime, formatMoney, formatStatusLabel } from '../../lib/constants';
 import { Wallet, WalletTransaction } from '../../lib/types';
 import { EmptyState, LoadingRows, MetricBlock, PageHeader, StatusText, inputClass } from '../../components/UIPrimitives';
+import { UnifiedDepositPanel } from '../../components/payments/UnifiedDepositPanel';
 
 export function StudentWallet() {
   const { firebaseUser } = useAuth();
@@ -17,6 +18,9 @@ export function StudentWallet() {
   const [filterType, setFilterType] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [showDeposit, setShowDeposit] = useState(() =>
+    typeof window !== 'undefined' && window.location.search.includes('depositRef=')
+  );
 
   useEffect(() => {
     if (!firebaseUser?.uid) return;
@@ -87,14 +91,25 @@ export function StudentWallet() {
         title="My Wallet"
         subtitle={`Primary accounting currency: ${currency} (${currency === 'USD' ? '$' : currency}). Balances update live from an immutable, auditable ledger.`}
         action={
-          <Link
-            to="/dashboard/withdrawals"
-            className="inline-flex items-center px-5 py-2.5 rounded-xl bg-[#00D98B] text-[#050A12] text-sm font-semibold hover:bg-[#00c47d]"
-          >
-            Withdraw Funds
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDeposit((v) => !v)}
+              className="inline-flex items-center px-5 py-2.5 rounded-xl bg-[#38BDF8] text-[#050A12] text-sm font-semibold hover:bg-[#0ea5e9] cursor-pointer"
+            >
+              {showDeposit ? 'Hide Deposit Form' : 'Fund Wallet'}
+            </button>
+            <Link
+              to="/dashboard/withdrawals"
+              className="inline-flex items-center px-5 py-2.5 rounded-xl bg-[#00D98B] text-[#050A12] text-sm font-semibold hover:bg-[#00c47d]"
+            >
+              Withdraw Funds
+            </Link>
+          </div>
         }
       />
+
+      {showDeposit && <UnifiedDepositPanel />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricBlock

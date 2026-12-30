@@ -59,7 +59,7 @@ export function StudentProfile() {
     try {
       await setDoc(doc(db, 'testimonials', makeId('test')), {
         studentId: firebaseUser.uid,
-        authorName: (fullName || userRecord?.fullName || 'Student').slice(0, 120),
+        authorName: (fullName || userRecord?.fullName || 'Client').slice(0, 120),
         institution: institution.trim().slice(0, 160),
         quote: quote.trim().slice(0, 600),
         approved: false,
@@ -122,7 +122,7 @@ export function StudentProfile() {
       {/* Genuine testimonial submission */}
       <form onSubmit={handleSubmitTestimonial} className="bg-[#0D1726] border border-white/[0.08] rounded-2xl p-7 space-y-4">
         <div>
-          <h2 className="text-base font-bold text-[#F8FAFC]">Share a Genuine Student Testimonial</h2>
+          <h2 className="text-base font-bold text-[#F8FAFC]">Share a Genuine Client Testimonial</h2>
           <p className="text-xs text-[#94A3B8] mt-1">
             Submitted testimonials remain private until reviewed and approved by the Super Admin.
           </p>

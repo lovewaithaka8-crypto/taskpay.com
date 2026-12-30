@@ -181,7 +181,7 @@ export function RegisterPage() {
               [
                 { key: 'client', label: 'Client', desc: 'Post tasks & hire', open: portalSettings.clientApplicationsOpen },
                 { key: 'worker', label: 'Worker', desc: 'Bid & complete tasks', open: portalSettings.workerApplicationsOpen },
-                { key: 'student', label: 'Student', desc: 'Tasks & videos', open: true },
+                { key: 'student', label: 'Client Plus', desc: 'Tasks & videos', open: true },
               ] as const
             ).map((opt) => (
               <button
@@ -304,7 +304,7 @@ export function RegisterPage() {
           </label>
 
           <button type="submit" disabled={busy} className={`${primaryBtnClass} w-full`}>
-            {busy ? 'Creating account...' : 'Create Student Account'}
+            {busy ? 'Creating account...' : 'Create Client Account'}
           </button>
         </form>
 

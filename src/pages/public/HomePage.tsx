@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, Lock, MessageSquare, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, Lock, MessageSquare, Wallet } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import {
   ABOUT_IMAGE,
@@ -12,15 +12,16 @@ import {
   formatDate,
   formatMoney,
 } from '../../lib/constants';
-import { Assignment, Testimonial, VideoCampaign } from '../../lib/types';
+import { Assignment, VideoCampaign } from '../../lib/types';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { EmptyState, SafeImage } from '../../components/UIPrimitives';
+import { ClientReviewsSection } from '../../components/home/ClientReviewsSection';
+import { ComplaintSection } from '../../components/home/ComplaintSection';
 
 export function HomePage() {
   const { settings, portalSettings } = usePlatform();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [videos, setVideos] = useState<VideoCampaign[]>([]);
-  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [loading, setLoading] = useState(true);
 
@@ -32,11 +33,11 @@ export function HomePage() {
   const faqs = [
     {
       q: `How does ${siteName} work for Clients and Workers?`,
-      a: 'Clients and students post structured digital tasks with clear budgets, instructions, and deadlines. Verified workers submit competitive proposals, get assigned, deliver completed work inside a protected workflow, and receive approved payouts.',
+      a: 'Clients post structured digital tasks with clear budgets, instructions, and deadlines. Verified workers submit competitive proposals, get assigned, deliver completed work inside a protected workflow, and receive approved payouts.',
     },
     {
       q: 'What is the one-time workplace activation fee?',
-      a: `Eligible student and service accounts complete a one-time KSh ${activationFee} Paystack-verified workplace activation payment (phone number required) before accessing full earning and marketplace tools. Payments are verified exclusively server-side.`,
+      a: `Eligible client and service accounts complete a one-time KSh ${activationFee} Paystack-verified workplace activation payment (phone number required) before accessing full earning and marketplace tools. Payments are verified exclusively server-side.`,
     },
     {
       q: 'How are withdrawal transaction deductions calculated?',
@@ -56,15 +57,13 @@ export function HomePage() {
     let active = true;
     async function loadPublic() {
       try {
-        const [aSnap, vSnap, tSnap] = await Promise.all([
+        const [aSnap, vSnap] = await Promise.all([
           getDocs(query(collection(db, 'assignments'), where('status', '==', 'open'), limit(4))),
           getDocs(query(collection(db, 'videoCampaigns'), where('status', '==', 'active'), limit(4))),
-          getDocs(query(collection(db, 'testimonials'), where('approved', '==', true), limit(3))),
         ]);
         if (!active) return;
         setAssignments(aSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Assignment, 'id'>) })));
         setVideos(vSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoCampaign, 'id'>) })));
-        setTestimonials(tSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Testimonial, 'id'>) })));
       } catch {
         // Honest empty states shown gracefully
       } finally {
@@ -99,7 +98,7 @@ export function HomePage() {
               Work Smarter. Complete Tasks. Earn More.
             </h1>
             <p className="text-[15px] sm:text-[17px] text-[#CBD5E1]/85 leading-[1.65] max-w-xl mb-8">
-              {siteName} connects clients, students, agents, and skilled service providers in one secure digital ecosystem — post tasks, review proposals, collaborate via TASKPAY CONNECT, and track server-verified Paystack payments in real time.
+              {siteName} connects clients, agents, and skilled service providers in one secure digital ecosystem — post tasks, review proposals, collaborate via TASKPAY CONNECT, and track server-verified Paystack payments in real time.
             </p>
             <div className="flex flex-wrap items-center gap-3.5">
               <Link
@@ -130,13 +129,13 @@ export function HomePage() {
               <div className="relative w-full h-full rounded-[calc(1rem-6px)] overflow-hidden">
                 <SafeImage
                   src={HERO_IMAGE}
-                  alt="Professionals and students collaborating inside the TASKPAY.COM digital task platform"
+                  alt="Professionals and clients collaborating inside the TASKPAY.COM digital task platform"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#050A12]/88 via-[#050A12]/25 to-transparent" />
                 <div className="absolute bottom-0 inset-x-0 p-6">
                   <p className="text-sm font-semibold text-[#F8FAFC]">
-                    One Unified Workspace for Clients, Workers & Students
+                    One Unified Workspace for Clients, Workers & Agents
                   </p>
                   <p className="text-xs text-[#CBD5E1] mt-1">
                     Track posted tasks, proposals, deliverables, {reviewWindowMins}-minute quality reviews, and verified payouts end-to-end.
@@ -161,7 +160,7 @@ export function HomePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <div className="glass-panel rounded-2xl p-7">
-            <h3 className="tp-card-title text-[#00D98B] mb-5">For Clients & Students</h3>
+            <h3 className="tp-card-title text-[#00D98B] mb-5">For Clients</h3>
             <ol className="space-y-4">
               {[
                 { num: '01', title: 'Post Your Task', desc: 'Specify title, category, instructions, budget, deadline, and supporting file attachments.' },
@@ -414,7 +413,7 @@ export function HomePage() {
           <div className="lg:col-span-5">
             <div className="glass-panel h-full rounded-2xl overflow-hidden min-h-[280px] p-1.5">
               <div className="h-full w-full rounded-[calc(1rem-6px)] overflow-hidden">
-                <SafeImage src={ABOUT_IMAGE} alt="Students and professionals collaborating" className="w-full h-full object-cover" />
+                <SafeImage src={ABOUT_IMAGE} alt="Clients and professionals collaborating" className="w-full h-full object-cover" />
               </div>
             </div>
           </div>
@@ -425,7 +424,7 @@ export function HomePage() {
             <div className="divide-y divide-white/[0.08]">
               {[
                 { title: 'Structured Task Lifecycle', body: 'Every marketplace task progresses transparently through Published → Proposal Accepted → In Progress → Submitted → Review → Approved → Completed.' },
-                { title: 'Strict Role Separation', body: 'Clients, Workers, Agents, Students, and authorized staff operate inside dedicated permission-guarded workplaces.' },
+                { title: 'Strict Role Separation', body: 'Clients, Workers, Agents, and authorized staff operate inside dedicated permission-guarded workplaces.' },
                 { title: 'Immutable Audit Trail', body: 'Approvals, rejections, corrections, payments, and account status changes are permanently recorded for accountability.' },
                 { title: 'Kenyan Law & Data Protection', body: 'Policies align with applicable laws of Kenya including the Data Protection Act, 2019, and clear academic integrity rules.' },
               ].map((item) => (
@@ -439,36 +438,11 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Genuine Approved Testimonials */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-        <div className="max-w-2xl mb-8">
-          <h2 className="tp-section-title text-[#F8FAFC]">Community Voices</h2>
-          <p className="text-[15px] text-[#94A3B8] mt-1">
-            Only genuine testimonials submitted by verified members and approved by administrators are shown here.
-          </p>
-        </div>
+      {/* Client Reviews Section */}
+      <ClientReviewsSection />
 
-        {testimonials.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-8 text-sm text-[#CBD5E1]/85 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#00D98B] shrink-0 mt-0.5" />
-            <p>
-              No approved testimonials have been published yet. Verified clients, workers, and students can share real feedback after completing tasks or withdrawals.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((t) => (
-              <blockquote key={t.id} className="glass-card rounded-2xl p-6 flex flex-col justify-between gap-4">
-                <p className="text-sm text-[#CBD5E1] leading-relaxed">“{t.quote}”</p>
-                <footer className="text-xs text-[#94A3B8]">
-                  <strong className="text-[#F8FAFC]">{t.authorName}</strong>
-                  {t.institution && <> · {t.institution}</>}
-                </footer>
-              </blockquote>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Private Complaints & Support Section */}
+      <ComplaintSection />
 
       {/* FAQ */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
@@ -511,7 +485,7 @@ export function HomePage() {
           <div className="relative">
             <h2 className="tp-section-title text-[#F8FAFC] mb-2">Ready to work smarter?</h2>
             <p className="text-[15px] sm:text-[16px] text-[#CBD5E1]/85 max-w-xl leading-[1.6]">
-              Join {siteName} as a Client, Worker, or Student and operate inside one transparent, verified platform.
+              Join {siteName} as a Client or Worker and operate inside one transparent, verified platform.
             </p>
           </div>
           <div className="relative flex flex-wrap items-center gap-3 shrink-0">

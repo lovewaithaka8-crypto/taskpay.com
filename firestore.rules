@@ -182,7 +182,7 @@ service cloud.firestore {
         (!('accountType' in data) || data.accountType in ['student', 'client', 'worker', 'agent']) &&
         isOptionalStringList(data, 'permissions', 40) &&
         data.role in ['student', 'client', 'worker', 'agent', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
-        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended'] &&
+        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended', 'deactivated'] &&
         (!('emailVerified' in data) || data.emailVerified is bool) &&
         (!('workplaceActivated' in data) || data.workplaceActivated is bool) &&
         isOptionalString(data, 'workplaceActivatedAt', 64) &&
@@ -202,7 +202,7 @@ service cloud.firestore {
         isOptionalString(data, 'country', 80) &&
         isOptionalString(data, 'institution', 160) &&
         isOptionalString(data, 'bio', 500) &&
-        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended'] &&
+        data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended', 'deactivated'] &&
         isValidNonEmptyString(data.referralCode, 32) &&
         isOptionalString(data, 'referredByCode', 32) &&
         isOptionalString(data, 'preferredPaymentMethod', 40) &&
@@ -988,7 +988,7 @@ service cloud.firestore {
 
     // platformSettings (public, legal, payments, portal readable by all; writes strictly Super Admin or delegated Admin)
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments', 'portal'] || isStaff());
+      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments', 'portal', 'reviews', 'complaints'] || isStaff());
       allow list: if isStaff();
       allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
       allow delete: if false;
@@ -1177,6 +1177,51 @@ service cloud.firestore {
 
     // paymentAuditLogs (immutable server-written Paystack audit trail)
     match /paymentAuditLogs/{logId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || isFinanceStaff() || hasStaffPerm('view_audit_logs');
+      allow write: if false;
+    }
+
+    // paystackCustomers (consent-tracked Paystack customer codes; PII restricted to owner or Finance/Compliance/Admin; server-written)
+    match /paystackCustomers/{userId} {
+      allow get: if isValidId(userId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin();
+      allow write: if false;
+    }
+
+    // walletDeposits (unified Paystack deposits & M-PESA STK Push; server-authoritative writes only)
+    match /walletDeposits/{reference} {
+      allow get: if isValidId(reference) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // dedicatedVirtualAccounts (Nigerian NGN DVA assignments; PII restricted to owner or Finance/Compliance/Admin; server-written)
+    match /dedicatedVirtualAccounts/{userId} {
+      allow get: if isValidId(userId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // TASKPAY Commercial Control (STRICTLY server-authoritative writes)
+    // ------------------------------------------------------------------
+
+    // premiumSubscriptions (verified paid or admin-granted premium access; owner/admin reads)
+    match /premiumSubscriptions/{userId} {
+      allow get: if isValidId(userId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && userId == request.auth.uid));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // commercialAccessGrants (free registration/premium exemptions; server-written)
+    match /commercialAccessGrants/{grantId} {
+      allow get: if isValidId(grantId) && (isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && (existing().targetUserId == request.auth.uid || existing().scope == 'all_customers')));
+      allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && (resource.data.targetUserId == request.auth.uid || resource.data.scope == 'all_customers'));
+      allow write: if false;
+    }
+
+    // commercialAuditLogs (immutable log of every commercial setting change with previous/new values)
+    match /commercialAuditLogs/{logId} {
       allow get, list: if isAdmin() || isComplianceStaff() || isFinanceStaff() || hasStaffPerm('view_audit_logs');
       allow write: if false;
     }
@@ -1391,7 +1436,454 @@ service cloud.firestore {
       allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
       allow delete: if false;
     }
+
+    // ------------------------------------------------------------------
+    // Client Reviews, Private Complaints & Video Assessment System
+    // ------------------------------------------------------------------
+
+    // clientReviews (doc ID = clientId prevents duplicates; public sees approved only; clients cannot self-approve)
+    match /clientReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().status == 'approved' ||
+        isOwner(reviewId) ||
+        isAdmin() ||
+        hasStaffPerm('manage_settings')
+      );
+      allow list: if resource.data.status == 'approved' ||
+        isAdmin() ||
+        hasStaffPerm('manage_settings') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create: if isValidId(reviewId) && isOwner(reviewId) &&
+        incoming().keys().hasAll(['clientId', 'authorName', 'rating', 'reviewText', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['clientId', 'authorName', 'authorPhotoUrl', 'rating', 'reviewText', 'status', 'moderationNote', 'moderatedBy', 'moderatedAt', 'createdAt', 'updatedAt']) &&
+        incoming().clientId == request.auth.uid &&
+        isValidNonEmptyString(incoming().authorName, 120) &&
+        isOptionalString(incoming(), 'authorPhotoUrl', 600) &&
+        incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+        isValidNonEmptyString(incoming().reviewText, 1500) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+        incoming().updatedAt is string && incoming().updatedAt.size() <= 64;
+      allow update: if isValidId(reviewId) && (
+        isAdmin() ||
+        hasStaffPerm('manage_settings') ||
+        (
+          isOwner(reviewId) &&
+          incoming().clientId == existing().clientId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().status == 'pending' &&
+          incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+          isValidNonEmptyString(incoming().authorName, 120) &&
+          isValidNonEmptyString(incoming().reviewText, 1500) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['authorName', 'authorPhotoUrl', 'rating', 'reviewText', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(reviewId) && (isAdmin() || hasStaffPerm('manage_settings'));
+    }
+
+    // clientComplaints (STRICTLY PRIVATE: only owner, support staff, admins, compliance)
+    match /clientComplaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isSignedIn() && (
+        isOwner(existing().clientId) ||
+        isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support')
+      );
+      allow list: if isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create: if isValidId(complaintId) && isSignedIn() &&
+        incoming().keys().hasAll(['reference', 'clientId', 'clientName', 'clientEmail', 'category', 'subject', 'details', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['reference', 'clientId', 'clientName', 'clientEmail', 'category', 'subject', 'details', 'relatedReference', 'attachmentUrl', 'attachmentName', 'status', 'assignedToId', 'assignedToName', 'escalatedBy', 'escalatedAt', 'resolutionSummary', 'resolvedBy', 'resolvedAt', 'closedAt', 'createdAt', 'updatedAt']) &&
+        incoming().clientId == request.auth.uid &&
+        isValidNonEmptyString(incoming().reference, 40) &&
+        isValidNonEmptyString(incoming().clientName, 120) &&
+        isValidNonEmptyString(incoming().clientEmail, 200) &&
+        isValidNonEmptyString(incoming().category, 80) &&
+        isValidNonEmptyString(incoming().subject, 200) &&
+        isValidNonEmptyString(incoming().details, 4000) &&
+        isOptionalString(incoming(), 'relatedReference', 120) &&
+        isOptionalString(incoming(), 'attachmentUrl', 1000) &&
+        isOptionalString(incoming(), 'attachmentName', 200) &&
+        incoming().status == 'new' &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+        incoming().updatedAt is string && incoming().updatedAt.size() <= 64;
+      allow update: if isValidId(complaintId) && isSignedIn() && (
+        isSupportStaff() ||
+        isAdmin() ||
+        hasStaffPerm('manage_support') ||
+        (
+          isOwner(existing().clientId) &&
+          incoming().clientId == existing().clientId &&
+          incoming().reference == existing().reference &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().status in [existing().status, 'under_review'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['attachmentUrl', 'attachmentName', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(complaintId) && isSuperAdmin();
+    }
+
+    // complaintMessages (internal staff notes strictly hidden from clients)
+    match /complaintMessages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && (
+        isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support') ||
+        (existing().clientId == request.auth.uid && existing().isInternal == false)
+      );
+      allow list: if isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid && resource.data.isInternal == false);
+      allow create: if isValidId(messageId) && isSignedIn() &&
+        incoming().keys().hasAll(['complaintId', 'clientId', 'senderId', 'senderName', 'senderRole', 'body', 'isInternal', 'createdAt']) &&
+        incoming().keys().hasOnly(['complaintId', 'clientId', 'senderId', 'senderName', 'senderRole', 'body', 'isInternal', 'attachmentUrl', 'attachmentName', 'createdAt']) &&
+        isValidId(incoming().complaintId) &&
+        incoming().senderId == request.auth.uid &&
+        isValidNonEmptyString(incoming().senderName, 120) &&
+        isValidNonEmptyString(incoming().senderRole, 40) &&
+        isValidNonEmptyString(incoming().body, 3000) &&
+        incoming().isInternal is bool &&
+        isOptionalString(incoming(), 'attachmentUrl', 1000) &&
+        isOptionalString(incoming(), 'attachmentName', 200) &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+        exists(/databases/$(database)/documents/clientComplaints/$(incoming().complaintId)) &&
+        (
+          isSupportStaff() ||
+          isAdmin() ||
+          hasStaffPerm('manage_support') ||
+          (
+            incoming().isInternal == false &&
+            incoming().clientId == request.auth.uid &&
+            get(/databases/$(database)/documents/clientComplaints/$(incoming().complaintId)).data.clientId == request.auth.uid
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // complaintActivity (immutable audit timeline for complaints)
+    match /complaintActivity/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (
+        isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support') ||
+        existing().clientId == request.auth.uid
+      );
+      allow list: if isSupportStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_support') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create: if isValidId(activityId) && isSignedIn() &&
+        incoming().keys().hasAll(['complaintId', 'clientId', 'actorId', 'actorName', 'actorRole', 'action', 'details', 'createdAt']) &&
+        incoming().keys().hasOnly(['complaintId', 'clientId', 'actorId', 'actorName', 'actorRole', 'action', 'details', 'createdAt']) &&
+        incoming().actorId == request.auth.uid &&
+        isValidId(incoming().complaintId) &&
+        isValidNonEmptyString(incoming().action, 100) &&
+        isValidNonEmptyString(incoming().details, 1000) &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+        (
+          isSupportStaff() ||
+          isAdmin() ||
+          hasStaffPerm('manage_support') ||
+          incoming().clientId == request.auth.uid
+        );
+      allow update, delete: if false;
+    }
+
+    // videoAssessments (structured video assessment tasks)
+    match /videoAssessments/{taskId} {
+      allow get: if isValidId(taskId) && isSignedIn() && (
+        existing().status == 'active' ||
+        isVideoStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        request.auth.uid in existing().assignedClientIds
+      );
+      allow list: if isVideoStaff() ||
+        isAdmin() ||
+        isComplianceStaff() ||
+        (isSignedIn() && resource.data.status == 'active');
+      allow create, update: if isValidId(taskId) && (isVideoStaff() || isAdmin() || hasStaffPerm('manage_videos'));
+      allow delete: if isValidId(taskId) && (isAdmin() || hasStaffPerm('manage_videos'));
+    }
+
+    // videoAssessmentSubmissions (clients cannot alter reviewScore, reviewDecision, rewardCredited, transactionId, or adminOverride)
+    match /videoAssessmentSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        isOwner(existing().clientId) ||
+        isVideoStaff() ||
+        isFinanceStaff() ||
+        isComplianceStaff() ||
+        isAdmin()
+      );
+      allow list: if isVideoStaff() ||
+        isFinanceStaff() ||
+        isComplianceStaff() ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create: if isValidId(submissionId) && isSignedIn() &&
+        incoming().clientId == request.auth.uid &&
+        incoming().status in ['watching', 'assessment_in_progress'] &&
+        incoming().rewardCredited == false &&
+        !('reviewDecision' in incoming()) &&
+        !('adminOverride' in incoming()) &&
+        !('transactionId' in incoming()) &&
+        exists(/databases/$(database)/documents/videoAssessments/$(incoming().taskId));
+      allow update: if isValidId(submissionId) && isSignedIn() && (
+        isVideoStaff() ||
+        isFinanceStaff() ||
+        isAdmin() ||
+        (
+          isOwner(existing().clientId) &&
+          incoming().clientId == existing().clientId &&
+          incoming().taskId == existing().taskId &&
+          incoming().rewardAmount == existing().rewardAmount &&
+          incoming().rewardCredited == existing().rewardCredited &&
+          (
+            (
+              existing().status in ['watching', 'assessment_in_progress', 'corrections_required'] &&
+              incoming().status in ['watching', 'assessment_in_progress', 'assessment_failed', 'awaiting_review'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'elapsedActiveSeconds', 'lastCheckpointSeconds', 'maxPlaybackReachedSeconds',
+                'tabBlurCount', 'seekSkipCount', 'suspiciousActivity', 'suspiciousReasons',
+                'answers', 'questionsAnsweredCount', 'totalQuestionsCount',
+                'initialScore', 'initialPassed', 'status', 'submittedAt', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status in ['approved', 'awaiting_signature'] &&
+              existing().reviewDecision == 'approve' &&
+              incoming().status == 'awaiting_signature' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['signatureId', 'signedAt', 'status', 'updatedAt'])
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(submissionId) && isSuperAdmin();
+    }
+
+    // videoAssessmentSignatures (IMMUTABLE once written; corrections create a new linked record)
+    match /videoAssessmentSignatures/{signatureId} {
+      allow get: if isValidId(signatureId) && isSignedIn() && (
+        isOwner(existing().clientId) ||
+        isVideoStaff() ||
+        isFinanceStaff() ||
+        isComplianceStaff() ||
+        isAdmin()
+      );
+      allow list: if isVideoStaff() ||
+        isFinanceStaff() ||
+        isComplianceStaff() ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create: if isValidId(signatureId) && isSignedIn() &&
+        incoming().clientId == request.auth.uid &&
+        incoming().statementConfirmed == true &&
+        incoming().signatureMethod in ['drawn', 'typed'] &&
+        isValidNonEmptyString(incoming().confirmationStatement, 500) &&
+        incoming().signedAt is string && incoming().signedAt.size() <= 64 &&
+        exists(/databases/$(database)/documents/videoAssessmentSubmissions/$(incoming().submissionId)) &&
+        get(/databases/$(database)/documents/videoAssessmentSubmissions/$(incoming().submissionId)).data.clientId == request.auth.uid &&
+        get(/databases/$(database)/documents/videoAssessmentSubmissions/$(incoming().submissionId)).data.reviewDecision == 'approve';
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // TASKPAY Client Management Centre & Dual-Approval Governance
+    // ------------------------------------------------------------------
+
+    // clientManagementRecords (entitlements, verification flags, restriction cache)
+    match /clientManagementRecords/{clientId} {
+      allow get: if isValidId(clientId) && (
+        isOwner(clientId) ||
+        isAdmin() ||
+        isVerificationStaff() ||
+        isFinanceStaff() ||
+        isSupportStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_students')
+      );
+      allow list: if isAdmin() ||
+        isVerificationStaff() ||
+        isFinanceStaff() ||
+        isSupportStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_students');
+      allow create, update: if isValidId(clientId) && (
+        isSuperAdmin() ||
+        isAdmin() ||
+        isVerificationStaff() ||
+        hasStaffPerm('manage_entitlements') ||
+        hasStaffPerm('manage_client_restrictions') ||
+        hasStaffPerm('verify_students')
+      );
+      allow delete: if false;
+    }
+
+    // clientAccountRestrictions (clients see own explanations; staff manage per RBAC)
+    match /clientAccountRestrictions/{restrictionId} {
+      allow get: if isValidId(restrictionId) && isSignedIn() && (
+        isOwner(existing().clientId) ||
+        isAdmin() ||
+        isVerificationStaff() ||
+        isSupportStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_client_restrictions')
+      );
+      allow list: if isAdmin() ||
+        isVerificationStaff() ||
+        isSupportStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_client_restrictions') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid);
+      allow create, update: if isValidId(restrictionId) && (
+        isSuperAdmin() ||
+        isAdmin() ||
+        hasStaffPerm('manage_client_restrictions') ||
+        hasStaffPerm('suspend_accounts')
+      );
+      allow delete: if false;
+    }
+
+    // clientProfileChangeHistory (immutable record of admin profile edits)
+    match /clientProfileChangeHistory/{entryId} {
+      allow get, list: if isAdmin() ||
+        isVerificationStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_students') ||
+        hasStaffPerm('view_audit_logs');
+      allow create: if isValidId(entryId) && isSignedIn() &&
+        incoming().changedBy == request.auth.uid &&
+        (isSuperAdmin() || isAdmin() || isVerificationStaff() || hasStaffPerm('manage_students'));
+      allow update, delete: if false;
+    }
+
+    // clientAdminNotes (STRICTLY PRIVATE: never readable by clients)
+    match /clientAdminNotes/{noteId} {
+      allow get, list: if isAdmin() ||
+        isVerificationStaff() ||
+        isFinanceStaff() ||
+        isSupportStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_admin_notes');
+      allow create: if isValidId(noteId) && isSignedIn() &&
+        incoming().createdBy == request.auth.uid &&
+        isValidNonEmptyString(incoming().noteText, 3000) &&
+        (
+          isSuperAdmin() ||
+          isAdmin() ||
+          isVerificationStaff() ||
+          isFinanceStaff() ||
+          isSupportStaff() ||
+          isComplianceStaff() ||
+          hasStaffPerm('manage_admin_notes')
+        );
+      allow update: if isValidId(noteId) && (isSuperAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid && isStaff()));
+      allow delete: if isValidId(noteId) && isSuperAdmin();
+    }
+
+    // clientInvestigations (staff-only security & fraud signal investigations)
+    match /clientInvestigations/{investigationId} {
+      allow get, list: if isAdmin() ||
+        isVerificationStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_investigations');
+      allow create, update: if isValidId(investigationId) && (
+        isSuperAdmin() ||
+        isAdmin() ||
+        isVerificationStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('manage_investigations')
+      );
+      allow delete: if false;
+    }
+
+    // clientSecurityEvents (immutable security events log; staff-only list)
+    match /clientSecurityEvents/{eventId} {
+      allow get, list: if isAdmin() ||
+        isVerificationStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('view_audit_logs') ||
+        hasStaffPerm('manage_investigations');
+      allow create: if isValidId(eventId) && isSignedIn() && (
+        isStaff() || incoming().clientId == request.auth.uid
+      );
+      allow update, delete: if false;
+    }
+
+    // clientActivityEvents (clients only read own events where visibleToClient == true)
+    match /clientActivityEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (
+        isAdmin() ||
+        isComplianceStaff() ||
+        isVerificationStaff() ||
+        hasStaffPerm('manage_students') ||
+        (existing().clientId == request.auth.uid && existing().visibleToClient == true)
+      );
+      allow list: if isAdmin() ||
+        isComplianceStaff() ||
+        isVerificationStaff() ||
+        hasStaffPerm('manage_students') ||
+        (isSignedIn() && resource.data.clientId == request.auth.uid && resource.data.visibleToClient == true);
+      allow create: if isValidId(eventId) && isSignedIn() && (
+        isStaff() ||
+        (incoming().clientId == request.auth.uid && incoming().actorId == request.auth.uid && incoming().visibleToClient == true)
+      );
+      allow update, delete: if false;
+    }
+
+    // clientReportExports (immutable export audit log)
+    match /clientReportExports/{exportId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || hasStaffPerm('export_reports') || hasStaffPerm('view_audit_logs');
+      allow create: if isValidId(exportId) && isSignedIn() &&
+        incoming().exportedBy == request.auth.uid &&
+        (isSuperAdmin() || isAdmin() || isComplianceStaff() || hasStaffPerm('export_reports'));
+      allow update, delete: if false;
+    }
+
+    // adminAuditLogs (strictly IMMUTABLE once created)
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin() || isComplianceStaff() || hasStaffPerm('view_audit_logs');
+      allow create: if isValidId(logId) && isSignedIn() &&
+        incoming().actorId == request.auth.uid &&
+        isStaff();
+      allow update, delete: if false;
+    }
+
+    // adminApprovalRequests (DUAL-APPROVAL ENFORCED: requester can NEVER approve/decide their own request)
+    match /adminApprovalRequests/{requestId} {
+      allow get, list: if isAdmin() ||
+        isFinanceStaff() ||
+        isComplianceStaff() ||
+        hasStaffPerm('approve_high_risk_actions') ||
+        hasStaffPerm('manage_wallets');
+      allow create: if isValidId(requestId) && isSignedIn() &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        isStaff();
+      allow update: if isValidId(requestId) && isSignedIn() &&
+        (isSuperAdmin() || hasStaffPerm('approve_high_risk_actions') || isFinanceStaff()) &&
+        existing().status == 'pending' &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().approverId == request.auth.uid &&
+        incoming().approverId != existing().requesterId &&
+        incoming().status in ['approved', 'rejected', 'executed', 'failed'];
+      allow delete: if false;
+    }
+
+    // platformSettings/clientWorkplace (explicitly allowed alongside existing platformSettings rules)
+    match /platformSettings/clientWorkplace {
+      allow get: if isSignedIn();
+      allow create, update: if isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings'));
+      allow delete: if false;
+    }
   }
 }
-
-

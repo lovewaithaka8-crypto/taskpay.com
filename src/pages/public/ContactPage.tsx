@@ -52,7 +52,7 @@ const PRESET_CONFIG: Record<
     subjectPrefix: '[Appeal] ',
     placeholder:
       'Include the submission/campaign/withdrawal ID and factual reasons supporting your appeal...',
-    policyLink: { to: '/legal/student-appeals-policy', label: 'Student Appeals Policy' },
+    policyLink: { to: '/legal/student-appeals-policy', label: 'Client Appeals Policy' },
   },
 };
 
@@ -131,9 +131,9 @@ export function ContactPage({ preset = 'general' }: { preset?: ContactPreset }) 
             </Link>
           </p>
           <p>
-            Signed-in students can also track ticket replies inside{' '}
+            Signed-in clients can also track ticket replies inside{' '}
             <Link to="/dashboard/support" className="text-[#00D98B] hover:underline">
-              Student Support Centre
+              Client Support Centre
             </Link>
             .
           </p>

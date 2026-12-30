@@ -117,7 +117,7 @@ export function PaymentSuccessPage() {
                 )}
               </div>
               <Link to="/dashboard" className={`${primaryBtnClass} w-full`}>
-                Open Student Workplace
+                Open Client Workplace
               </Link>
             </>
           ) : state === 'config_missing' ? (

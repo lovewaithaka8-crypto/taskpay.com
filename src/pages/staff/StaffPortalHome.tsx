@@ -81,7 +81,7 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
   },
   {
     to: '/staff/verification',
-    title: 'Student Verification Hub',
+    title: 'Client Verification Hub',
     description: 'Verify pending registrations and flag suspicious profiles.',
     icon: <UserCheck className="w-5 h-5 text-[#00D98B]" />,
     permission: 'verify_students',
@@ -109,7 +109,7 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
   },
   {
     to: '/staff/wallets',
-    title: 'Student Wallets',
+    title: 'Client Wallets',
     description: 'Inspect wallet balances and perform reason-logged adjustments.',
     icon: <Wallet className="w-5 h-5 text-[#38BDF8]" />,
     permission: 'view_wallets',
@@ -131,7 +131,7 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
   {
     to: '/staff/support',
     title: 'Support Tickets',
-    description: 'Respond to student inquiries, complaints, and appeals.',
+    description: 'Respond to client inquiries, complaints, and appeals.',
     icon: <LifeBuoy className="w-5 h-5 text-[#38BDF8]" />,
     permission: 'manage_support',
   },
@@ -144,8 +144,8 @@ const WORKSPACE_MODULES: WorkspaceModule[] = [
   },
   {
     to: '/staff/students',
-    title: 'Student Accounts',
-    description: 'View profiles, approve pending students, or suspend access.',
+    title: 'Client Accounts',
+    description: 'View profiles, approve pending clients, or suspend access.',
     icon: <Users className="w-5 h-5 text-[#00D98B]" />,
     permission: 'manage_students',
   },

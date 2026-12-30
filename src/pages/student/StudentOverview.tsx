@@ -122,7 +122,7 @@ export function StudentOverview() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title={`Welcome, ${userRecord?.fullName?.split(' ')[0] || 'Student'}`}
+        title={`Welcome, ${userRecord?.fullName?.split(' ')[0] || 'Client'}`}
         subtitle={`${firebaseUser?.emailVerified ? 'Email verified' : 'Email verification pending'} · Account status: ${userRecord?.accountStatus?.replace('_', ' ') || 'pending'}${studentProfile?.referralCode ? ` · Referral code: ${studentProfile.referralCode}` : ''}`}
         action={
           <Link
@@ -263,7 +263,7 @@ export function StudentOverview() {
               </Link>
               <Link to="/dashboard/referrals" className="rounded-xl bg-[#080F1B] border border-white/[0.07] p-3.5 hover:border-white/20 transition-colors">
                 <p className="font-semibold text-[#F8FAFC]">Referrals</p>
-                <p className="text-[#94A3B8] mt-0.5">Invite students</p>
+                <p className="text-[#94A3B8] mt-0.5">Invite clients</p>
               </Link>
             </div>
           </div>

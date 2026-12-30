@@ -177,7 +177,7 @@ export function AgentPortal() {
         {referrals.length === 0 ? (
           <EmptyState
             title="No referrals recorded yet"
-            description="Share your referral link with prospective clients or students. Qualified signups and payouts are tracked transparently here."
+            description="Share your referral link with prospective clients. Qualified signups and payouts are tracked transparently here."
           />
         ) : (
           <div className="glass-panel rounded-2xl overflow-x-auto">

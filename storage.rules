@@ -40,5 +40,22 @@ service firebase.storage {
       allow read: if isSignedIn();
       allow write: if isSignedIn() && request.auth.token.email_verified == true && isValidFileSize(100) && isAllowedMedia();
     }
+
+    // Private complaint attachments (strictly owner or authorized admin/support claims — never readable by other clients)
+    match /complaints/{clientId}/{complaintId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == clientId ||
+        request.auth.token.email == 'sswastasksorg@gmail.com' ||
+        request.auth.token.admin == true ||
+        request.auth.token.support == true
+      );
+      allow write: if isSignedIn() && request.auth.uid == clientId && isValidFileSize(10) && isAllowedDocument();
+    }
+
+    // Client review profile photos (owner writes, safe image types only)
+    match /reviews/{clientId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.auth.uid == clientId && isValidFileSize(5) && request.resource.contentType.matches('image/jpeg|image/png|image/webp');
+    }
   }
 }

@@ -14,14 +14,14 @@ interface FaqItem {
 const FAQ_ITEMS: FaqItem[] = [
   {
     category: 'Getting Started',
-    q: 'How do students earn on TASKPAY.COM?',
+    q: 'How do clients earn on TASKPAY.COM?',
     a: 'TASKPAY.COM operates strictly two earning categories: (1) completing approved digital assignments and research-assistance tasks, and (2) completing verified sponsored or educational video campaigns. We do not sell paid training packages or promise guaranteed investment returns.',
     link: { to: '/how-it-works', label: 'How It Works' },
   },
   {
     category: 'Getting Started',
     q: 'Is registration free and how long does approval take?',
-    a: 'Creating a student account is free. Verify your email immediately after signing up. When manual approval is enabled, administrators review new accounts to prevent duplicate registrations before full earning features unlock.',
+    a: 'Creating a client account is free. Verify your email immediately after signing up. When manual approval is enabled, administrators review new accounts to prevent duplicate registrations before full earning features unlock.',
     link: { to: '/legal/account-registration-and-eligibility-policy', label: 'Eligibility Policy' },
   },
   {
@@ -69,7 +69,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     category: 'Privacy & Appeals',
     q: 'How do I appeal a rejected submission or file a formal complaint?',
-    a: 'Signed-in students can use Support Tickets inside their dashboard. Visitors or locked accounts can use /appeal or /submit-complaint and include exact submission, campaign, or withdrawal references for impartial review.',
+    a: 'Signed-in clients can use Support Tickets inside their dashboard. Visitors or locked accounts can use /appeal or /submit-complaint and include exact submission, campaign, or withdrawal references for impartial review.',
     link: { to: '/appeal', label: 'Appeal a Decision' },
   },
   {
@@ -88,7 +88,7 @@ export function FaqPage() {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-10">
       <PageHeader
         title="Frequently Asked Questions"
-        subtitle="Straightforward answers about student accounts, assignments, academic integrity, video verification, wallets, withdrawals, referrals, and policies."
+        subtitle="Straightforward answers about client accounts, assignments, academic integrity, video verification, wallets, withdrawals, referrals, and policies."
       />
 
       <div className="space-y-3">

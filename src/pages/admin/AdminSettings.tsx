@@ -181,7 +181,7 @@ export function AdminSettings() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-[#CBD5E1]">
               <label className="flex items-center gap-2.5 cursor-pointer">
                 <input type="checkbox" checked={form.registrationEnabled} onChange={(e) => setForm({ ...form, registrationEnabled: e.target.checked })} className="accent-[#00D98B]" />
-                Allow new student registrations
+                Allow new client registrations
               </label>
               <label className="flex items-center gap-2.5 cursor-pointer">
                 <input type="checkbox" checked={form.manualApprovalRequired} onChange={(e) => setForm({ ...form, manualApprovalRequired: e.target.checked })} className="accent-[#00D98B]" />
@@ -244,7 +244,7 @@ export function AdminSettings() {
             [
               { key: 'terms', label: 'Terms and Conditions' },
               { key: 'privacy', label: 'Privacy Policy' },
-              { key: 'guidelines', label: 'Student Guidelines' },
+              { key: 'guidelines', label: 'Client Guidelines' },
               { key: 'assignmentPolicy', label: 'Assignment Policy' },
               { key: 'videoPolicy', label: 'Video Watching Policy' },
               { key: 'paymentPolicy', label: 'Payment and Withdrawal Policy' },
@@ -270,7 +270,7 @@ export function AdminSettings() {
       {tab === 'testimonials' && (
         <div className="bg-[#0D1726] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.06]">
           {testimonials.length === 0 ? (
-            <p className="p-8 text-sm text-[#94A3B8]">No student testimonials submitted yet.</p>
+            <p className="p-8 text-sm text-[#94A3B8]">No client testimonials submitted yet. Moderate public Client Reviews from the Client Reviews page.</p>
           ) : (
             testimonials.map((t) => (
               <div key={t.id} className="p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">

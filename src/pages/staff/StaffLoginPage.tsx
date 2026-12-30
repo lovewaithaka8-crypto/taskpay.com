@@ -89,7 +89,7 @@ export function StaffLoginPage() {
     if (result.effectiveRole === 'student') {
       await logout();
       setError(
-        'This portal is restricted to invited TASKPAY.COM staff and administrators. Students should sign in at the Student Portal.'
+        'This portal is restricted to invited TASKPAY.COM staff and administrators. Clients should sign in at the Client Portal.'
       );
       return;
     }

@@ -5,10 +5,11 @@ import {
   DEFAULT_ACTIVATION_FEE_KES,
   DEFAULT_WITHDRAWAL_CHARGE_PERCENT,
   buildWebhookEventId,
-  calculateWithdrawalBreakdown,
+  detectPaystackKeyMode,
   generatePaymentReference,
   isValidPaymentReference,
   normalizeKenyanPhone,
+  type PaystackKeyMode,
   validateActivationVerification,
   verifyAnyPaystackWebhookSignature,
 } from './paystackUtils.js';
@@ -38,6 +39,9 @@ export interface IntegrationStatusReport {
   paystackPublicConfigured: boolean;
   paystackWebhookSecretConfigured: boolean;
   paystackTransfersEnabledEnv: boolean;
+  paystackDvaEnabledEnv: boolean;
+  paystackAirtelEnabledEnv: boolean;
+  keyMode: PaystackKeyMode;
   firebaseProjectIdConfigured: boolean;
   firebaseAdminFirestoreConfigured: boolean;
   appBaseUrlConfigured: boolean;
@@ -45,6 +49,7 @@ export interface IntegrationStatusReport {
   missingEnvVars: string[];
   readyForLiveCollections: boolean;
   readyForLiveWithdrawals: boolean;
+  readyForDva: boolean;
 }
 
 export interface VerifiedActor {
@@ -64,24 +69,30 @@ const DEFAULT_CONFIG: PaymentPlatformConfig = {
   currency: 'KES',
 };
 
-function getAppBaseUrl(): string {
+export function getAppBaseUrl(): string {
   const configured = (process.env['APP_BASE_URL'] || '').trim().replace(/\/+$/, '');
   return configured || 'https://taskpaycom.vercel.app';
 }
 
 export function getIntegrationStatus(): IntegrationStatusReport {
   const adminStatus = getAdminConfigStatus();
-  const hasSecret = Boolean((process.env['PAYSTACK_SECRET_KEY'] || '').trim());
-  const hasPublic = Boolean((process.env['PAYSTACK_PUBLIC_KEY'] || '').trim());
+  const rawSecret = (process.env['PAYSTACK_SECRET_KEY'] || '').trim();
+  const rawPublic = (process.env['PAYSTACK_PUBLIC_KEY'] || '').trim();
+  const hasSecret = Boolean(rawSecret);
+  const hasPublic = Boolean(rawPublic);
   const hasWebhookSecret = Boolean((process.env['PAYSTACK_WEBHOOK_SECRET'] || '').trim());
   const transfersEnabledEnv = (process.env['PAYSTACK_TRANSFERS_ENABLED'] || '').trim().toLowerCase() === 'true';
+  const dvaEnabledEnv = (process.env['PAYSTACK_DVA_ENABLED'] || '').trim().toLowerCase() === 'true';
+  const airtelEnabledEnv = (process.env['PAYSTACK_AIRTEL_ENABLED'] || '').trim().toLowerCase() === 'true';
   const hasAppBaseUrl = Boolean((process.env['APP_BASE_URL'] || '').trim());
+  const keyMode = detectPaystackKeyMode(rawSecret, rawPublic);
 
   const missingEnvVars: string[] = [];
   if (!hasSecret) missingEnvVars.push('PAYSTACK_SECRET_KEY');
   if (!hasPublic) missingEnvVars.push('PAYSTACK_PUBLIC_KEY');
   if (!hasWebhookSecret) missingEnvVars.push('PAYSTACK_WEBHOOK_SECRET');
   if (!transfersEnabledEnv) missingEnvVars.push('PAYSTACK_TRANSFERS_ENABLED="true" (only after Paystack enables Transfers)');
+  if (!dvaEnabledEnv) missingEnvVars.push('PAYSTACK_DVA_ENABLED="true" (only for approved Nigerian DVA merchants)');
   for (const v of adminStatus.missingVars) {
     if (!missingEnvVars.includes(v)) missingEnvVars.push(v);
   }
@@ -89,12 +100,16 @@ export function getIntegrationStatus(): IntegrationStatusReport {
 
   const readyForLiveCollections = hasSecret && adminStatus.hasAdminFirestoreAccess;
   const readyForLiveWithdrawals = readyForLiveCollections && transfersEnabledEnv;
+  const readyForDva = readyForLiveCollections && dvaEnabledEnv;
 
   return {
     paystackSecretConfigured: hasSecret,
     paystackPublicConfigured: hasPublic,
     paystackWebhookSecretConfigured: hasWebhookSecret,
     paystackTransfersEnabledEnv: transfersEnabledEnv,
+    paystackDvaEnabledEnv: dvaEnabledEnv,
+    paystackAirtelEnabledEnv: airtelEnabledEnv,
+    keyMode,
     firebaseProjectIdConfigured: Boolean(process.env['FIREBASE_PROJECT_ID']),
     firebaseAdminFirestoreConfigured: adminStatus.hasAdminFirestoreAccess,
     appBaseUrlConfigured: hasAppBaseUrl,
@@ -102,6 +117,7 @@ export function getIntegrationStatus(): IntegrationStatusReport {
     missingEnvVars,
     readyForLiveCollections,
     readyForLiveWithdrawals,
+    readyForDva,
   };
 }
 
@@ -143,7 +159,7 @@ export async function requireFirebaseAuth(
   }
 }
 
-async function isSuperAdminActor(actor: VerifiedActor, db: Firestore): Promise<boolean> {
+export async function isSuperAdminActor(actor: VerifiedActor, db: Firestore): Promise<boolean> {
   if (actor.emailVerified && actor.email === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase()) {
     return true;
   }
@@ -154,7 +170,7 @@ async function isSuperAdminActor(actor: VerifiedActor, db: Firestore): Promise<b
   return data['active'] === true && data['role'] === 'super_admin';
 }
 
-async function isFinanceOrAdminActor(actor: VerifiedActor, db: Firestore): Promise<boolean> {
+export async function isFinanceOrAdminActor(actor: VerifiedActor, db: Firestore): Promise<boolean> {
   if (await isSuperAdminActor(actor, db)) return true;
   if (!actor.emailVerified) return false;
   const staffSnap = await db.collection('staffProfiles').doc(actor.uid).get();
@@ -209,7 +225,7 @@ export async function getPaymentConfig(db: Firestore | null): Promise<PaymentPla
   }
 }
 
-async function callPaystack<T = Record<string, unknown>>(
+export async function callPaystack<T = Record<string, unknown>>(
   path: string,
   options: { method?: 'GET' | 'POST'; body?: Record<string, unknown> } = {}
 ): Promise<{ ok: boolean; status: number; message?: string; data?: T }> {
@@ -245,7 +261,7 @@ function getAuditId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-async function writePaymentAudit(
+export async function writePaymentAudit(
   db: Firestore,
   entry: {
     actorId: string;
@@ -280,7 +296,7 @@ async function writePaymentAudit(
   }
 }
 
-function missingConfigResponse(missingEnvVars: string[], message: string): HttpResult {
+export function missingConfigResponse(missingEnvVars: string[], message: string): HttpResult {
   return {
     status: 503,
     body: {
@@ -291,7 +307,7 @@ function missingConfigResponse(missingEnvVars: string[], message: string): HttpR
   };
 }
 
-async function emitPaymentEmailSafe(
+export async function emitPaymentEmailSafe(
   db: Firestore,
   params: {
     eventType:
@@ -331,7 +347,7 @@ async function emitPaymentEmailSafe(
   }
 }
 
-async function emitAdminPaymentAlertEmailSafe(
+export async function emitAdminPaymentAlertEmailSafe(
   db: Firestore,
   params: {
     eventType: 'admin.withdrawal_awaiting_approval' | 'admin.payment_verification_issue';
@@ -970,14 +986,26 @@ export async function handleRequestWithdrawal(
   }
 
   const config = await getPaymentConfig(db);
-  if (requestedAmount < config.minWithdrawalKes) {
-    return { status: 400, body: { error: `Minimum withdrawal is KSh ${config.minWithdrawalKes}.` } };
+  const { getCommercialSettings } = await import('./commercialCore.js');
+  const { computeCommercialWithdrawalFee } = await import('./commercialUtils.js');
+  const commercial = await getCommercialSettings(db);
+  const commercialBreakdown = computeCommercialWithdrawalFee(requestedAmount, 'KES', commercial);
+  const minW = commercialBreakdown.minWithdrawal || config.minWithdrawalKes;
+  const maxW = commercialBreakdown.maxWithdrawal || config.maxWithdrawalKes;
+
+  if (requestedAmount < minW) {
+    return { status: 400, body: { error: `Minimum withdrawal is KSh ${minW}.` } };
   }
-  if (requestedAmount > config.maxWithdrawalKes) {
-    return { status: 400, body: { error: `Maximum withdrawal is KSh ${config.maxWithdrawalKes}.` } };
+  if (requestedAmount > maxW) {
+    return { status: 400, body: { error: `Maximum withdrawal is KSh ${maxW}.` } };
   }
 
-  const breakdown = calculateWithdrawalBreakdown(requestedAmount, config.withdrawalChargePercent);
+  const breakdown = {
+    requestedAmount: commercialBreakdown.requestedAmount,
+    chargePercent: commercialBreakdown.effectivePercent,
+    chargeAmount: commercialBreakdown.appliedFee,
+    payableAmount: commercialBreakdown.payableAmount,
+  };
   const reference = generatePaymentReference('TP-WD');
   const now = new Date().toISOString();
 
@@ -1490,7 +1518,7 @@ export async function handleAdminReviewWithdrawal(
  * Sends deterministic-ID notifications to active Super Admins, Admins, and Finance Officers
  * so duplicate webhook retries never spam staff inboxes.
  */
-async function notifyAdminsOfPaymentAlert(
+export async function notifyAdminsOfPaymentAlert(
   db: Firestore,
   params: {
     eventId: string;
@@ -1571,7 +1599,7 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
       return;
     }
 
-    // 2. charge.success — always re-verify with Paystack API before unlocking workplace
+    // 2. charge.success — route cleanly between workplace activation, wallet deposits, and DVA inflows
     if (eventType === 'charge.success' && isValidPaymentReference(rawReference)) {
       const verifyRes = await callPaystack<Record<string, unknown>>(
         `/transaction/verify/${encodeURIComponent(rawReference)}`,
@@ -1585,7 +1613,7 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
         await notifyAdminsOfPaymentAlert(db, {
           eventId,
           title: 'Payment Verification Pending',
-          message: `Paystack sent charge.success for ${rawReference}, but server re-verification failed. Review and retry manually in Admin Paystack.`,
+          message: `Paystack sent charge.success for ${rawReference}, but server re-verification failed. Review and retry manually in Admin Finance.`,
           category: 'payment_alert',
         });
         await emitAdminPaymentAlertEmailSafe(db, {
@@ -1597,21 +1625,65 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
         return;
       }
 
-      const result = await finalizeVerifiedActivation({
+      const actSnap = await db.collection('activationPayments').doc(rawReference).get();
+      if (actSnap.exists) {
+        const result = await finalizeVerifiedActivation({
+          db,
+          reference: rawReference,
+          verifiedByActorId: 'paystack_webhook',
+          paystackData: verifyRes.data,
+          source: 'webhook',
+        });
+        await eventRef.set(
+          {
+            status: result.status === 200 ? 'processed' : 'rejected',
+            processedStatus: result.status,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+        return;
+      }
+
+      const { processPaystackDepositWebhook } = await import('./paystackInfra.js');
+      const depResult = await processPaystackDepositWebhook({
         db,
         reference: rawReference,
-        verifiedByActorId: 'paystack_webhook',
         paystackData: verifyRes.data,
-        source: 'webhook',
+        eventId,
       });
       await eventRef.set(
         {
-          status: result.status === 200 ? 'processed' : 'rejected',
-          processedStatus: result.status,
+          status: depResult.status === 200 ? 'processed' : 'unmatched',
+          processedStatus: depResult.status,
           updatedAt: new Date().toISOString(),
         },
         { merge: true }
       );
+      return;
+    }
+
+    // 2b. charge.failed — record failure honestly without touching balances
+    if (eventType === 'charge.failed' && isValidPaymentReference(rawReference)) {
+      const reason = String(data['gateway_response'] || data['message'] || 'Charge failed at Paystack.');
+      const { processPaystackChargeFailedWebhook } = await import('./paystackInfra.js');
+      await processPaystackChargeFailedWebhook({ db, reference: rawReference, reason });
+      await eventRef.set({ status: 'processed', updatedAt: new Date().toISOString() }, { merge: true });
+      return;
+    }
+
+    // 2c. Dedicated Virtual Account & Customer Identification events
+    if (
+      [
+        'customeridentification.success',
+        'customeridentification.failed',
+        'dedicatedaccount.assign.success',
+        'dedicatedaccount.assign.failed',
+      ].includes(eventType)
+    ) {
+      const { processPaystackDvaWebhook } = await import('./paystackInfra.js');
+      await processPaystackDvaWebhook({ db, eventId, eventType, data });
+      await eventRef.set({ status: 'processed', updatedAt: new Date().toISOString() }, { merge: true });
       return;
     }
 
@@ -1733,11 +1805,18 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
       return;
     }
 
-    // 4. refund.processed / refund.failed
-    if (eventType === 'refund.processed' || eventType === 'refund.failed') {
+    // 4. refund.pending / refund.processing / refund.processed / refund.failed
+    if (['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'].includes(eventType)) {
       const refundRef = String(data['transaction_reference'] || rawReference || '').trim();
       const refundId = String(data['id'] || eventId);
-      const statusText = eventType === 'refund.processed' ? 'refunded' : 'refund_failed';
+      const statusText =
+        eventType === 'refund.processed'
+          ? 'refunded'
+          : eventType === 'refund.failed'
+          ? 'refund_failed'
+          : eventType === 'refund.processing'
+          ? 'refund_processing'
+          : 'refund_pending';
       const amountSubunit = Number(data['amount'] || 0);
       const amountKes = Number.isFinite(amountSubunit) && amountSubunit > 0 ? Number((amountSubunit / 100).toFixed(2)) : 0;
 
@@ -1751,6 +1830,14 @@ async function processVerifiedPaystackEvent(ctx: WebhookProcessContext): Promise
         const actSnap = await actRef.get();
         if (actSnap.exists) {
           await actRef.set({ refundStatus: statusText, refundId, updatedAt: now }, { merge: true });
+        }
+        const refundDocRef = db.collection('paymentRefunds').doc(`rfd_${refundId}`);
+        const refundDocSnap = await refundDocRef.get();
+        if (refundDocSnap.exists) {
+          await refundDocRef.set(
+            { status: statusText, paystackStatus: eventType, updatedAt: now },
+            { merge: true }
+          );
         }
         const ledgerId = `led_ref_${eventId}`;
         await db.collection('walletLedger').doc(ledgerId).set(

@@ -49,16 +49,29 @@ import { StudentNotifications } from './pages/student/StudentNotifications';
 import { StudentSupport } from './pages/student/StudentSupport';
 import { StudentProfile } from './pages/student/StudentProfile';
 import { StudentSettings } from './pages/student/StudentSettings';
+import { StudentComplaints } from './pages/student/StudentComplaints';
+import { ClientVideoTasks } from './pages/student/ClientVideoTasks';
 import { ActivateWorkplacePage } from './pages/student/ActivateWorkplacePage';
 import { PaymentSuccessPage } from './pages/student/PaymentSuccessPage';
+import { ClientSecurityPage } from './pages/student/ClientSecurityPage';
+import { ClientPremiumPage } from './pages/student/ClientPremiumPage';
+import { ClientReviewsPage } from './pages/student/ClientReviewsPage';
+import { ClientDocumentsPage } from './pages/student/ClientDocumentsPage';
+import { ClientActivityPage } from './pages/student/ClientActivityPage';
+import { ClientBrowseTasksPage } from './pages/student/ClientBrowseTasksPage';
+import { ClientWorkplaceProgressPage } from './pages/student/ClientWorkplaceProgressPage';
 
 // Admin pages
 import { AdminOverview } from './pages/admin/AdminOverview';
 import { AdminStudents } from './pages/admin/AdminStudents';
+import { ClientManagementCentre } from './pages/admin/ClientManagementCentre';
 import { AdminAssignments } from './pages/admin/AdminAssignments';
 import { AdminSubmissions } from './pages/admin/AdminSubmissions';
 import { AdminVideos } from './pages/admin/AdminVideos';
 import { AdminVideoReviews } from './pages/admin/AdminVideoReviews';
+import { AdminVideoAssessments } from './pages/admin/AdminVideoAssessments';
+import { AdminReviews } from './pages/admin/AdminReviews';
+import { AdminComplaints } from './pages/admin/AdminComplaints';
 import { AdminFinance } from './pages/admin/AdminFinance';
 import { AdminWallets } from './pages/admin/AdminWallets';
 import { AdminWithdrawals } from './pages/admin/AdminWithdrawals';
@@ -73,6 +86,7 @@ import { AdminAuditLogs } from './pages/admin/AdminAuditLogs';
 import { AdminGmail } from './pages/admin/AdminGmail';
 import { AdminEmailNotifications } from './pages/admin/AdminEmailNotifications';
 import { AdminPaystack } from './pages/admin/AdminPaystack';
+import { AdminCommercialControl } from './pages/admin/AdminCommercialControl';
 import { AdminMarketplace } from './pages/admin/AdminMarketplace';
 import { AdminPortalSettings } from './pages/admin/AdminPortalSettings';
 import { ClientPortal } from './pages/client/ClientPortal';
@@ -235,6 +249,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="commercial-control"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_finance">
+                      <AdminCommercialControl />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="wallets"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_wallets">
@@ -267,6 +289,30 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="complaints"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
+                      <AdminComplaints />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="reviews"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
+                      <AdminReviews />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="video-assessments"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="review_videos">
+                      <AdminVideoAssessments />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="gmail"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
@@ -279,6 +325,22 @@ export default function App() {
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="send_notifications">
                       <AdminEmailNotifications />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="clients"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
+                      <ClientManagementCentre basePath="/staff/clients" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="clients/:clientId"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
+                      <ClientManagementCentre basePath="/staff/clients" />
                     </ProtectedRoute>
                   }
                 />
@@ -347,13 +409,22 @@ export default function App() {
                 <Route path="assignments/:id" element={<AssignmentDetailPage />} />
                 <Route path="submissions" element={<StudentSubmissions />} />
                 <Route path="videos" element={<StudentVideos />} />
+                <Route path="video-tasks" element={<ClientVideoTasks />} />
                 <Route path="video-history" element={<StudentVideoHistory />} />
                 <Route path="wallet" element={<StudentWallet />} />
                 <Route path="withdrawals" element={<StudentWithdrawals />} />
                 <Route path="referrals" element={<StudentReferrals />} />
                 <Route path="notifications" element={<StudentNotifications />} />
+                <Route path="complaints" element={<StudentComplaints />} />
                 <Route path="support" element={<StudentSupport />} />
                 <Route path="profile" element={<StudentProfile />} />
+                <Route path="security" element={<ClientSecurityPage />} />
+                <Route path="browse-tasks" element={<ClientBrowseTasksPage />} />
+                <Route path="workplace" element={<ClientWorkplaceProgressPage />} />
+                <Route path="premium" element={<ClientPremiumPage />} />
+                <Route path="reviews" element={<ClientReviewsPage />} />
+                <Route path="documents" element={<ClientDocumentsPage />} />
+                <Route path="activity" element={<ClientActivityPage />} />
                 <Route path="settings" element={<StudentSettings />} />
               </Route>
 
@@ -430,6 +501,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="clients"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
+                      <ClientManagementCentre basePath="/admin/clients" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="clients/:clientId"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
+                      <ClientManagementCentre basePath="/admin/clients" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="students"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
@@ -486,6 +573,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="commercial-control"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_settings">
+                      <AdminCommercialControl />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="wallets"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="view_wallets">
@@ -530,6 +625,30 @@ export default function App() {
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
                       <AdminSupport />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="complaints"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_support">
+                      <AdminComplaints />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="reviews"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_settings">
+                      <AdminReviews />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="video-assessments"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_videos">
+                      <AdminVideoAssessments />
                     </ProtectedRoute>
                   }
                 />

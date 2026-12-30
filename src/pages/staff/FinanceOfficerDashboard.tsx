@@ -96,7 +96,7 @@ export function FinanceOfficerDashboard() {
         <MetricBlock
           label="Total Wallet Liabilities"
           value={formatMoney(totalWalletUsd, 'USD')}
-          hint={`${wallets.length} student wallets`}
+          hint={`${wallets.length} client wallets`}
           accent="emerald"
         />
         <MetricBlock
@@ -154,7 +154,7 @@ export function FinanceOfficerDashboard() {
           >
             <WalletIcon className="w-5 h-5 text-[#8B5CF6]" />
             <h3 className="text-sm font-bold text-[#F8FAFC] group-hover:text-[#8B5CF6]">
-              Student Wallets
+              Client Wallets
             </h3>
             <p className="text-xs text-[#94A3B8]">
               Inspect USD wallet balances and apply reason-logged adjustments where permitted.

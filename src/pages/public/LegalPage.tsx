@@ -16,8 +16,8 @@ const POLICY_META: Record<keyof Omit<LegalSettings, 'emailTemplates' | 'updatedA
     path: '/privacy',
   },
   guidelines: {
-    title: 'Student Guidelines',
-    subtitle: 'Expected standards of conduct for registered students.',
+    title: 'Client Guidelines',
+    subtitle: 'Expected standards of conduct for registered clients.',
     path: '/policies/guidelines',
   },
   assignmentPolicy: {
@@ -37,7 +37,7 @@ const POLICY_META: Record<keyof Omit<LegalSettings, 'emailTemplates' | 'updatedA
   },
   referralPolicy: {
     title: 'Referral Policy',
-    subtitle: 'Qualification requirements and anti-abuse rules for the student referral programme.',
+    subtitle: 'Qualification requirements and anti-abuse rules for the client referral programme.',
     path: '/policies/referrals',
   },
 };

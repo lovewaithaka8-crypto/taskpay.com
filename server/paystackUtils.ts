@@ -21,7 +21,9 @@ export function isValidPaymentReference(ref: string): boolean {
   return typeof ref === 'string' && PAYMENT_REFERENCE_REGEX.test(ref);
 }
 
-export function generatePaymentReference(prefix: 'TP-ACT' | 'TP-WD' = 'TP-ACT'): string {
+export function generatePaymentReference(
+  prefix: 'TP-ACT' | 'TP-WD' | 'TP-DEP' | 'TP-RFD' | 'TP-DVA' = 'TP-ACT'
+): string {
   const ts = Date.now().toString(36).toUpperCase();
   const rand = crypto.randomBytes(6).toString('hex').toUpperCase();
   return `${prefix}-${ts}-${rand}`;
@@ -267,3 +269,393 @@ export function calculateWithdrawalBreakdown(
     payableAmount,
   };
 }
+
+export type PaystackKeyMode = 'live' | 'test' | 'unconfigured';
+
+export function detectPaystackKeyMode(secretKey: string | undefined, publicKey?: string): PaystackKeyMode {
+  const secret = (secretKey || '').trim();
+  if (secret.startsWith('sk_live_')) return 'live';
+  if (secret.startsWith('sk_test_')) return 'test';
+  const pub = (publicKey || '').trim();
+  if (pub.startsWith('pk_live_')) return 'live';
+  if (pub.startsWith('pk_test_')) return 'test';
+  return 'unconfigured';
+}
+
+export function maskAccountNumber(raw: string | undefined): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  if (clean.length <= 4) return '****';
+  return `${'*'.repeat(Math.max(2, clean.length - 4))}${clean.slice(-4)}`;
+}
+
+export type SupportedCountryCode = 'KE' | 'NG' | 'GH' | 'ZA';
+
+export interface CountryChannelOption {
+  id: 'mpesa_stk' | 'card' | 'airtel_money' | 'bank_transfer' | 'dedicated_virtual_account';
+  label: string;
+  description: string;
+  paystackChannel: string;
+  available: boolean;
+  reason?: string;
+}
+
+export interface CountryPaymentSupport {
+  country: SupportedCountryCode;
+  countryName: string;
+  currency: 'KES' | 'NGN' | 'GHS' | 'ZAR';
+  currencySymbol: string;
+  minDeposit: number;
+  maxDeposit: number;
+  dvaEligible: boolean;
+  channels: CountryChannelOption[];
+}
+
+export interface ChannelFeatureFlags {
+  paystackReady: boolean;
+  airtelEnabled: boolean;
+  dvaEnabled: boolean;
+  enabledCurrencies?: string[];
+}
+
+export function getCountryPaymentMatrix(
+  countryRaw: string | undefined,
+  flags: ChannelFeatureFlags
+): CountryPaymentSupport {
+  const code = String(countryRaw || 'KE').toUpperCase();
+  const baseUnavailable = !flags.paystackReady ? 'Awaiting Paystack server configuration.' : undefined;
+  const allowCurrency = (curr: string) =>
+    !flags.enabledCurrencies || flags.enabledCurrencies.length === 0 || flags.enabledCurrencies.includes(curr);
+
+  if (code === 'NG') {
+    const ngnOk = allowCurrency('NGN');
+    return {
+      country: 'NG',
+      countryName: 'Nigeria',
+      currency: 'NGN',
+      currencySymbol: '₦',
+      minDeposit: 100,
+      maxDeposit: 5_000_000,
+      dvaEligible: true,
+      channels: [
+        {
+          id: 'dedicated_virtual_account',
+          label: 'Dedicated Virtual Account',
+          description: 'Bank transfer into your assigned Nigerian virtual account.',
+          paystackChannel: 'dedicated_nuban',
+          available: flags.paystackReady && flags.dvaEnabled && ngnOk,
+          reason: !flags.paystackReady
+            ? baseUnavailable
+            : !ngnOk
+            ? 'NGN is not enabled on this merchant account.'
+            : !flags.dvaEnabled
+            ? 'Paystack DVA approval required (PAYSTACK_DVA_ENABLED="true").'
+            : undefined,
+        },
+        {
+          id: 'bank_transfer',
+          label: 'Pay with Bank Transfer',
+          description: 'One-time Paystack bank transfer checkout.',
+          paystackChannel: 'bank_transfer',
+          available: flags.paystackReady && ngnOk,
+          reason: baseUnavailable || (!ngnOk ? 'NGN is not enabled on this merchant account.' : undefined),
+        },
+        {
+          id: 'card',
+          label: 'Visa / Mastercard / Verve',
+          description: 'Instant card checkout powered by Paystack.',
+          paystackChannel: 'card',
+          available: flags.paystackReady && ngnOk,
+          reason: baseUnavailable || (!ngnOk ? 'NGN is not enabled on this merchant account.' : undefined),
+        },
+      ],
+    };
+  }
+
+  if (code === 'GH') {
+    const ghsOk = allowCurrency('GHS');
+    return {
+      country: 'GH',
+      countryName: 'Ghana',
+      currency: 'GHS',
+      currencySymbol: 'GH₵',
+      minDeposit: 5,
+      maxDeposit: 50_000,
+      dvaEligible: false,
+      channels: [
+        {
+          id: 'card',
+          label: 'Visa / Mastercard',
+          description: 'Card deposit via Paystack Checkout.',
+          paystackChannel: 'card',
+          available: flags.paystackReady && ghsOk,
+          reason: baseUnavailable || (!ghsOk ? 'GHS is not enabled on this merchant account.' : undefined),
+        },
+        {
+          id: 'bank_transfer',
+          label: 'Mobile Money / Checkout',
+          description: 'Paystack-supported Ghanaian checkout channels.',
+          paystackChannel: 'mobile_money',
+          available: flags.paystackReady && ghsOk,
+          reason: baseUnavailable || (!ghsOk ? 'GHS is not enabled on this merchant account.' : undefined),
+        },
+      ],
+    };
+  }
+
+  if (code === 'ZA') {
+    const zarOk = allowCurrency('ZAR');
+    return {
+      country: 'ZA',
+      countryName: 'South Africa',
+      currency: 'ZAR',
+      currencySymbol: 'R',
+      minDeposit: 10,
+      maxDeposit: 100_000,
+      dvaEligible: false,
+      channels: [
+        {
+          id: 'card',
+          label: 'Visa / Mastercard',
+          description: 'Card deposit via Paystack Checkout.',
+          paystackChannel: 'card',
+          available: flags.paystackReady && zarOk,
+          reason: baseUnavailable || (!zarOk ? 'ZAR is not enabled on this merchant account.' : undefined),
+        },
+      ],
+    };
+  }
+
+  // Default: Kenya (KES) — NEVER advertise Nigerian-style DVAs for Kenya!
+  const kesOk = allowCurrency('KES');
+  return {
+    country: 'KE',
+    countryName: 'Kenya',
+    currency: 'KES',
+    currencySymbol: 'KSh',
+    minDeposit: 10,
+    maxDeposit: 250_000,
+    dvaEligible: false,
+    channels: [
+      {
+        id: 'mpesa_stk',
+        label: 'M-PESA STK Push',
+        description: 'Receive an instant M-PESA PIN prompt on your phone.',
+        paystackChannel: 'mobile_money',
+        available: flags.paystackReady && kesOk,
+        reason: baseUnavailable || (!kesOk ? 'KES is not enabled on this merchant account.' : undefined),
+      },
+      {
+        id: 'card',
+        label: 'Visa / Mastercard',
+        description: 'Secure hosted card checkout powered by Paystack.',
+        paystackChannel: 'card',
+        available: flags.paystackReady && kesOk,
+        reason: baseUnavailable || (!kesOk ? 'KES is not enabled on this merchant account.' : undefined),
+      },
+      {
+        id: 'airtel_money',
+        label: 'Airtel Money',
+        description: 'Available once enabled on your Paystack Kenya merchant account.',
+        paystackChannel: 'mobile_money',
+        available: flags.paystackReady && flags.airtelEnabled && kesOk,
+        reason: !flags.paystackReady
+          ? baseUnavailable
+          : !kesOk
+          ? 'KES is not enabled on this merchant account.'
+          : !flags.airtelEnabled
+          ? 'Airtel Money is not enabled on this Paystack merchant account.'
+          : undefined,
+      },
+      {
+        id: 'dedicated_virtual_account',
+        label: 'Dedicated Virtual Account',
+        description: 'Only supported by Paystack for approved Nigerian (NGN) bank accounts.',
+        paystackChannel: 'dedicated_nuban',
+        available: false,
+        reason: 'Paystack Dedicated Virtual Accounts are not available for Kenya / KES.',
+      },
+    ],
+  };
+}
+
+export function normalizePhoneForCountry(raw: string, country: SupportedCountryCode): string | null {
+  if (typeof raw !== 'string') return null;
+  if (country === 'KE') return normalizeKenyanPhone(raw);
+  const compact = raw.replace(/[\s\-()]/g, '');
+  if (country === 'NG') {
+    if (/^\+234\d{10}$/.test(compact)) return compact;
+    if (/^234\d{10}$/.test(compact)) return `+${compact}`;
+    if (/^0\d{10}$/.test(compact)) return `+234${compact.slice(1)}`;
+    return null;
+  }
+  if (country === 'GH') {
+    if (/^\+233\d{9}$/.test(compact)) return compact;
+    if (/^233\d{9}$/.test(compact)) return `+${compact}`;
+    if (/^0\d{9}$/.test(compact)) return `+233${compact.slice(1)}`;
+    return null;
+  }
+  if (/^\+[1-9]\d{8,14}$/.test(compact)) return compact;
+  return null;
+}
+
+export const DVA_REQUERY_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes per Paystack docs
+
+export function canRequeryDva(
+  lastRequeriedAtIso: string | undefined,
+  nowMs: number = Date.now()
+): { allowed: boolean; waitSeconds: number } {
+  if (!lastRequeriedAtIso) return { allowed: true, waitSeconds: 0 };
+  const lastMs = Date.parse(lastRequeriedAtIso);
+  if (!Number.isFinite(lastMs)) return { allowed: true, waitSeconds: 0 };
+  const elapsed = nowMs - lastMs;
+  if (elapsed >= DVA_REQUERY_COOLDOWN_MS) return { allowed: true, waitSeconds: 0 };
+  return { allowed: false, waitSeconds: Math.ceil((DVA_REQUERY_COOLDOWN_MS - elapsed) / 1000) };
+}
+
+export function validateRefundEligibility(input: {
+  transactionStatus: string;
+  originalAmount: number;
+  alreadyRefundedAmount: number;
+  requestedRefundAmount?: number;
+}): { valid: boolean; amount: number; isPartial: boolean; reason?: string } {
+  if ((input.transactionStatus || '').toLowerCase() !== 'success') {
+    return {
+      valid: false,
+      amount: 0,
+      isPartial: false,
+      reason: `Only verified successful payments can be refunded (current status: ${input.transactionStatus || 'unknown'}).`,
+    };
+  }
+  const orig = Number(input.originalAmount);
+  const refunded = Number(input.alreadyRefundedAmount || 0);
+  if (!Number.isFinite(orig) || orig <= 0) {
+    return { valid: false, amount: 0, isPartial: false, reason: 'Invalid original payment amount.' };
+  }
+  const remaining = Number(Math.max(0, orig - refunded).toFixed(2));
+  if (remaining <= 0) {
+    return { valid: false, amount: 0, isPartial: false, reason: 'This transaction has already been fully refunded.' };
+  }
+  const reqAmt =
+    input.requestedRefundAmount === undefined || input.requestedRefundAmount === null
+      ? remaining
+      : Number(input.requestedRefundAmount);
+  if (!Number.isFinite(reqAmt) || reqAmt <= 0) {
+    return { valid: false, amount: 0, isPartial: false, reason: 'Refund amount must be greater than zero.' };
+  }
+  if (reqAmt > remaining + 0.001) {
+    return {
+      valid: false,
+      amount: 0,
+      isPartial: false,
+      reason: `Refund amount exceeds remaining refundable balance (${remaining.toFixed(2)}).`,
+    };
+  }
+  const finalAmount = Number(reqAmt.toFixed(2));
+  return {
+    valid: true,
+    amount: finalAmount,
+    isPartial: finalAmount < orig - 0.001,
+  };
+}
+
+export interface ReconciliationItem {
+  reference: string;
+  currency: string;
+  paystackAmount?: number;
+  firestoreAmount?: number;
+  paystackStatus?: string;
+  firestoreStatus?: string;
+  issue: 'matched' | 'unmatched_in_firestore' | 'unmatched_in_paystack' | 'amount_mismatch' | 'status_mismatch';
+}
+
+export function computeReconciliationReport(
+  paystackTxs: Array<{ reference: string; amountSubunit: number; currency: string; status: string }>,
+  firestoreTxs: Array<{ reference: string; amount: number; currency: string; status: string }>
+): {
+  matchedCount: number;
+  unmatchedInFirestore: ReconciliationItem[];
+  unmatchedInPaystack: ReconciliationItem[];
+  amountMismatches: ReconciliationItem[];
+  statusMismatches: ReconciliationItem[];
+} {
+  const fsMap = new Map<string, { reference: string; amount: number; currency: string; status: string }>();
+  for (const f of firestoreTxs) {
+    if (f.reference) fsMap.set(f.reference, f);
+  }
+  const psMap = new Map<string, { reference: string; amountSubunit: number; currency: string; status: string }>();
+  for (const p of paystackTxs) {
+    if (p.reference) psMap.set(p.reference, p);
+  }
+
+  let matchedCount = 0;
+  const unmatchedInFirestore: ReconciliationItem[] = [];
+  const unmatchedInPaystack: ReconciliationItem[] = [];
+  const amountMismatches: ReconciliationItem[] = [];
+  const statusMismatches: ReconciliationItem[] = [];
+
+  for (const p of paystackTxs) {
+    if (!p.reference) continue;
+    const psAmt = Number((Number(p.amountSubunit || 0) / 100).toFixed(2));
+    const f = fsMap.get(p.reference);
+    if (!f) {
+      unmatchedInFirestore.push({
+        reference: p.reference,
+        currency: (p.currency || 'KES').toUpperCase(),
+        paystackAmount: psAmt,
+        paystackStatus: p.status,
+        issue: 'unmatched_in_firestore',
+      });
+      continue;
+    }
+    const fsAmt = Number(Number(f.amount || 0).toFixed(2));
+    if (Math.abs(psAmt - fsAmt) > 0.01 || (p.currency || '').toUpperCase() !== (f.currency || '').toUpperCase()) {
+      amountMismatches.push({
+        reference: p.reference,
+        currency: (p.currency || f.currency || 'KES').toUpperCase(),
+        paystackAmount: psAmt,
+        firestoreAmount: fsAmt,
+        paystackStatus: p.status,
+        firestoreStatus: f.status,
+        issue: 'amount_mismatch',
+      });
+    } else if (
+      p.status.toLowerCase() === 'success' &&
+      !['success', 'paid', 'refunded', 'partially_refunded'].includes(f.status.toLowerCase())
+    ) {
+      statusMismatches.push({
+        reference: p.reference,
+        currency: (p.currency || f.currency || 'KES').toUpperCase(),
+        paystackAmount: psAmt,
+        firestoreAmount: fsAmt,
+        paystackStatus: p.status,
+        firestoreStatus: f.status,
+        issue: 'status_mismatch',
+      });
+    } else {
+      matchedCount++;
+    }
+  }
+
+  for (const f of firestoreTxs) {
+    if (!f.reference) continue;
+    if (!psMap.has(f.reference) && f.status.toLowerCase() === 'success') {
+      unmatchedInPaystack.push({
+        reference: f.reference,
+        currency: (f.currency || 'KES').toUpperCase(),
+        firestoreAmount: Number(Number(f.amount || 0).toFixed(2)),
+        firestoreStatus: f.status,
+        issue: 'unmatched_in_paystack',
+      });
+    }
+  }
+
+  return {
+    matchedCount,
+    unmatchedInFirestore,
+    unmatchedInPaystack,
+    amountMismatches,
+    statusMismatches,
+  };
+}
+

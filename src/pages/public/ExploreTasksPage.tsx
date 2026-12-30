@@ -77,7 +77,7 @@ export function ExploreTasksPage() {
           description="Published assignments will appear here automatically. Check back soon or create an account to receive alerts."
           action={
             <Link to="/register" className="px-5 py-2.5 rounded-xl bg-[#00D98B] text-[#050A12] text-sm font-semibold">
-              Create Student Account
+              Create Client Account
             </Link>
           }
         />

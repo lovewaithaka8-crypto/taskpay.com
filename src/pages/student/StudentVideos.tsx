@@ -167,7 +167,7 @@ export function StudentVideos() {
         <div className="mb-6 rounded-2xl bg-amber-500/10 border border-amber-500/25 px-4 py-3 flex items-start gap-3 text-xs text-amber-200">
           <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            Your student account is currently <strong className="capitalize">{userRecord.accountStatus.replace(/_/g, ' ')}</strong>. You can browse active campaigns now, and starting verified viewing sessions will unlock once your account is approved.
+            Your client account is currently <strong className="capitalize">{userRecord.accountStatus.replace(/_/g, ' ')}</strong>. You can browse active campaigns now, and starting verified viewing sessions will unlock once your account is approved.
           </p>
         </div>
       )}

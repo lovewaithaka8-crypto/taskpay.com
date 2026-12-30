@@ -81,7 +81,7 @@ export function AssignmentManagerDashboard() {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <MetricBlock label="Open" value={openCount} hint="Live for students" accent="emerald" />
+        <MetricBlock label="Open" value={openCount} hint="Live for clients" accent="emerald" />
         <MetricBlock label="Drafts" value={draftCount} hint="Awaiting publish" accent="blue" />
         <MetricBlock label="Paused" value={pausedCount} hint="Temporarily held" />
         <MetricBlock label="Closed / Archived" value={closedCount} hint="Ended tasks" />
