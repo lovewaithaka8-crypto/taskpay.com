@@ -197,13 +197,19 @@ export function LoginPage() {
           <div className="mb-5 rounded-xl bg-rose-500/10 border border-rose-500/25 px-4 py-3 text-xs text-rose-200 leading-relaxed space-y-2">
             <p>{error}</p>
             {needsVerifyEmail && (
-              <button
-                type="button"
-                onClick={() => void handleResendVerification()}
-                className="text-[#38BDF8] font-medium hover:underline cursor-pointer"
-              >
-                Resend verification email
-              </button>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleResendVerification()}
+                  className="text-[#38BDF8] font-medium hover:underline cursor-pointer"
+                >
+                  Resend verification email
+                </button>
+                <span aria-hidden="true">·</span>
+                <Link to="/verify-email" className="text-[#00D98B] font-medium hover:underline">
+                  Open Verification Page
+                </Link>
+              </div>
             )}
           </div>
         )}

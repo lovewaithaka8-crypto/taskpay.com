@@ -1010,8 +1010,30 @@ export function Client360Profile({
             <div className="bg-[#0D1726]/90 border border-white/[0.08] rounded-2xl p-5 space-y-3 text-sm">
               <h3 className="font-semibold text-[#F8FAFC]">Account Summary</h3>
               <dl className="grid grid-cols-2 gap-y-2.5 text-xs">
+                <dt className="text-[#94A3B8]">Email Address</dt>
+                <dd className="text-[#F8FAFC] truncate">{displayEmail || 'Not provided'}</dd>
                 <dt className="text-[#94A3B8]">Email Verified</dt>
-                <dd className="text-[#F8FAFC]">{userDoc?.emailVerified ? 'Yes' : 'No'}</dd>
+                <dd className={userDoc?.emailVerified ? 'text-[#00D98B] font-semibold' : 'text-amber-300 font-semibold'}>
+                  {userDoc?.emailVerified ? 'Yes (Firebase Verified)' : 'No (Pending Verification)'}
+                </dd>
+                <dt className="text-[#94A3B8]">Last Verification Email</dt>
+                <dd className="text-[#F8FAFC]">
+                  {(() => {
+                    const ev = securityEvents.find((e) =>
+                      e.eventType === 'verification_resent' && e.summary.toLowerCase().includes('requested')
+                    );
+                    return ev ? formatDateTime(ev.createdAt) : 'Not recorded';
+                  })()}
+                </dd>
+                <dt className="text-[#94A3B8]">Email Verified Date</dt>
+                <dd className="text-[#F8FAFC]">
+                  {(() => {
+                    const ev = securityEvents.find((e) =>
+                      e.summary.toLowerCase().includes('email address verified')
+                    );
+                    return ev ? formatDateTime(ev.createdAt) : userDoc?.emailVerified ? 'Verified (legacy)' : '—';
+                  })()}
+                </dd>
                 <dt className="text-[#94A3B8]">Phone</dt>
                 <dd className="text-[#F8FAFC]">{displayPhone || 'Not provided'}</dd>
                 <dt className="text-[#94A3B8]">Country</dt>

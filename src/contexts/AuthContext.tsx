@@ -41,6 +41,12 @@ import {
 import { makeReferralCode } from '../lib/validators';
 import { logAuditEvent, recordReferralOnSignup } from '../lib/firestoreService';
 import { triggerAutomatedEmail } from '../lib/emailNotificationClient';
+import {
+  buildPasswordResetActionSettings,
+  buildVerificationActionSettings,
+  readRuntimeEnvSiteUrl,
+} from '../lib/authEmailUtils';
+import { logClientSecurityEvent } from '../lib/clientManagementService';
 
 export interface LoginResult {
   userDoc: UserRecord;
@@ -225,6 +231,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             updatedAt: now,
           });
           userDoc = { ...userDoc, emailVerified: fbUser.emailVerified, updatedAt: now };
+          if (fbUser.emailVerified) {
+            void logClientSecurityEvent({
+              clientId: fbUser.uid,
+              eventType: 'verification_resent',
+              summary: 'Email address verified via Firebase Authentication.',
+              severity: 'info',
+              actor: { uid: fbUser.uid, fullName: name, role: userDoc.role },
+            }).catch(() => undefined);
+          }
         } catch {
           // Non-blocking sync
         }
@@ -430,9 +445,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const cred = await createUserWithEmailAndPassword(auth, params.email, params.password);
       await updateProfile(cred.user, { displayName: params.fullName });
       try {
-        await sendEmailVerification(cred.user);
+        const actionSettings = buildVerificationActionSettings(
+          readRuntimeEnvSiteUrl(),
+          typeof window !== 'undefined' ? window.location.origin : ''
+        );
+        await sendEmailVerification(cred.user, actionSettings);
       } catch {
-        // Verification email may be delayed
+        // Verification email may be retried on /verify-email
       }
       const { userDoc, studentDoc, staffDoc, walletDoc } = await ensureUserRecords(cred.user, {
         fullName: params.fullName,
@@ -454,6 +473,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         details: `Account registered via email/password (${safeType})`,
         actorRole: safeType,
       });
+      void logClientSecurityEvent({
+        clientId: cred.user.uid,
+        eventType: 'verification_resent',
+        summary: 'Initial verification email requested at registration via Firebase Authentication.',
+        severity: 'info',
+        actor: { uid: cred.user.uid, fullName: params.fullName, role: safeType },
+      }).catch(() => undefined);
       void triggerAutomatedEmail({
         eventType: 'account.registered',
         entityId: cred.user.uid,
@@ -499,8 +525,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const sendVerification = useCallback(async () => {
     if (!auth.currentUser) throw new Error('Not signed in');
-    await sendEmailVerification(auth.currentUser);
-  }, []);
+    const actionSettings = buildVerificationActionSettings(
+      readRuntimeEnvSiteUrl(),
+      typeof window !== 'undefined' ? window.location.origin : ''
+    );
+    await sendEmailVerification(auth.currentUser, actionSettings);
+    void logClientSecurityEvent({
+      clientId: auth.currentUser.uid,
+      eventType: 'verification_resent',
+      summary: 'Verification email requested via Firebase Authentication.',
+      severity: 'info',
+      actor: {
+        uid: auth.currentUser.uid,
+        fullName: auth.currentUser.displayName || 'Client',
+        role: userRecord?.role || 'student',
+      },
+    }).catch(() => undefined);
+  }, [userRecord?.role]);
 
   const refreshAuthProfile = useCallback(async () => {
     if (!auth.currentUser) return;
@@ -509,7 +550,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadForUser]);
 
   const sendResetEmail = useCallback(async (email: string) => {
-    await sendPasswordResetEmail(auth, email);
+    const actionSettings = buildPasswordResetActionSettings(
+      readRuntimeEnvSiteUrl(),
+      typeof window !== 'undefined' ? window.location.origin : ''
+    );
+    await sendPasswordResetEmail(auth, email, actionSettings);
   }, []);
 
   const logout = useCallback(async () => {

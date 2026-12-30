@@ -110,8 +110,8 @@ export function RegisterPage() {
           // Prompted by PolicyReacceptanceBanner if network interrupted
         }
       }
-      pushToast('Account created. Check your email to verify your address.', 'success');
-      navigate(getDefaultLandingRoute(accountType), { replace: true });
+      pushToast('Account created. A verification email has been sent to your inbox.', 'success');
+      navigate('/verify-email', { replace: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';
       if (msg.includes('auth/operation-not-allowed')) {

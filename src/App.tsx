@@ -24,6 +24,8 @@ import { PolicyDetailPage } from './pages/public/PolicyDetailPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
+import { AuthActionPage } from './pages/auth/AuthActionPage';
 import { AcceptInvitationPage } from './pages/auth/AcceptInvitationPage';
 import { StaffLoginPage } from './pages/staff/StaffLoginPage';
 import { StaffInvitationPage } from './pages/staff/StaffInvitationPage';
@@ -132,6 +134,9 @@ export default function App() {
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/auth/action" element={<AuthActionPage />} />
+                <Route path="/reset-password" element={<AuthActionPage />} />
                 <Route path="/invite/accept" element={<AcceptInvitationPage />} />
               </Route>
 
