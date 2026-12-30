@@ -94,6 +94,20 @@
         "emailVerified": {
           "type": "boolean"
         },
+        "emailVerifiedStatus": {
+          "type": "string",
+          "enum": ["verified", "unverified"]
+        },
+        "profileCompleted": {
+          "type": "boolean"
+        },
+        "onboardingCompleted": {
+          "type": "boolean"
+        },
+        "onboardingCompletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
         "photoUrl": {
           "type": "string",
           "maxLength": 500
@@ -3434,6 +3448,14 @@
     "/platformSettings/clientWorkplace": {
       "schema": { "type": "object" },
       "description": "Client Management Centre thresholds, restriction reasons, and templates"
+    },
+    "/platformSettings/onboarding": {
+      "schema": { "type": "object" },
+      "description": "Mandatory client onboarding, verification, required profile fields, and required policy configuration"
+    },
+    "/policyAcceptances/{acceptanceId}": {
+      "schema": { "type": "object" },
+      "description": "Immutable auditable user policy acceptance records keyed by user, policy slug, and version"
     }
   }
 }

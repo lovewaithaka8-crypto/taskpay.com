@@ -168,7 +168,7 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'accountStatus', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'accountType', 'permissions', 'invitedBy', 'accountStatus', 'rejectionReason', 'restrictedReason', 'assignedAgentId', 'emailVerified', 'photoUrl', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'country', 'role', 'accountType', 'permissions', 'invitedBy', 'accountStatus', 'rejectionReason', 'restrictedReason', 'assignedAgentId', 'emailVerified', 'emailVerifiedStatus', 'profileCompleted', 'onboardingCompleted', 'onboardingCompletedAt', 'photoUrl', 'workplaceActivated', 'workplaceActivatedAt', 'activationPaymentRef', 'activationPhone', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidNonEmptyString(data.email, 200) &&
         isValidNonEmptyString(data.fullName, 120) &&
@@ -184,12 +184,23 @@ service cloud.firestore {
         data.role in ['student', 'client', 'worker', 'agent', 'super_admin', 'admin', 'assignment_manager', 'assignment_reviewer', 'video_campaign_manager', 'video_reviewer', 'finance_officer', 'support_agent', 'verification_officer', 'compliance_officer'] &&
         data.accountStatus in ['pending_approval', 'pending_review', 'approved', 'active', 'rejected', 'restricted', 'suspended', 'deactivated'] &&
         (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('emailVerifiedStatus' in data) || data.emailVerifiedStatus in ['verified', 'unverified']) &&
+        (!('profileCompleted' in data) || data.profileCompleted is bool) &&
+        (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+        isOptionalString(data, 'onboardingCompletedAt', 64) &&
         (!('workplaceActivated' in data) || data.workplaceActivated is bool) &&
         isOptionalString(data, 'workplaceActivatedAt', 64) &&
         isOptionalString(data, 'activationPaymentRef', 100) &&
         isOptionalString(data, 'activationPhone', 40) &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isActiveVerifiedUser() {
+      return isEmailVerified() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus in ['suspended', 'restricted', 'rejected', 'deactivated'])
+      );
     }
 
     function isValidStudentProfile(data) {
@@ -534,14 +545,19 @@ service cloud.firestore {
 
     function isValidPolicyAcceptance(data) {
       return data.keys().hasAll(['userId', 'policyId', 'slug', 'policyTitle', 'version', 'acceptedAt', 'source']) &&
-        data.keys().hasOnly(['userId', 'policyId', 'slug', 'policyTitle', 'version', 'acceptedAt', 'source']) &&
+        data.keys().hasOnly(['userId', 'uid', 'email', 'policyId', 'slug', 'policyTitle', 'version', 'policyVersion', 'policyRevisionId', 'accepted', 'acceptedAt', 'source']) &&
         isValidId(data.userId) &&
+        (!('uid' in data) || isValidId(data.uid)) &&
+        isOptionalString(data, 'email', 200) &&
         isValidNonEmptyString(data.policyId, 40) &&
         isValidId(data.slug) &&
         isValidNonEmptyString(data.policyTitle, 200) &&
         isValidNonEmptyString(data.version, 24) &&
+        isOptionalString(data, 'policyVersion', 24) &&
+        isOptionalString(data, 'policyRevisionId', 128) &&
+        (!('accepted' in data) || data.accepted is bool) &&
         data.acceptedAt is string && data.acceptedAt.size() <= 64 &&
-        data.source in ['registration', 'reacceptance', 'google_signup'];
+        data.source in ['registration', 'reacceptance', 'google_signup', 'onboarding'];
     }
 
     // ------------------------------------------------------------------
@@ -554,6 +570,9 @@ service cloud.firestore {
       allow list: if isAdmin() || isStaff() || (isAgent() && resource.data.assignedAgentId == request.auth.uid);
       allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
         incoming().uid == request.auth.uid &&
+        (!('emailVerified' in incoming()) || incoming().emailVerified != true || isEmailVerified()) &&
+        (!('emailVerifiedStatus' in incoming()) || incoming().emailVerifiedStatus != 'verified' || isEmailVerified()) &&
+        (!('onboardingCompleted' in incoming()) || incoming().onboardingCompleted != true || isEmailVerified()) &&
         (
           (incoming().role in ['student', 'client', 'worker'] && incoming().accountStatus in ['pending_approval', 'pending_review', 'active']) ||
           (isBootstrapSuperAdmin() && incoming().role == 'super_admin' && incoming().accountStatus == 'active')
@@ -597,7 +616,10 @@ service cloud.firestore {
           incoming().role == existing().role &&
           incoming().accountStatus == existing().accountStatus &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'country', 'photoUrl', 'emailVerified', 'updatedAt'])
+          (!('emailVerified' in incoming()) || incoming().emailVerified != true || isEmailVerified()) &&
+          (!('emailVerifiedStatus' in incoming()) || incoming().emailVerifiedStatus != 'verified' || isEmailVerified()) &&
+          (!('onboardingCompleted' in incoming()) || incoming().onboardingCompleted != true || isEmailVerified()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'country', 'photoUrl', 'emailVerified', 'emailVerifiedStatus', 'profileCompleted', 'onboardingCompleted', 'onboardingCompletedAt', 'updatedAt'])
         ) ||
         (
           isOwner(userId) &&
@@ -773,7 +795,7 @@ service cloud.firestore {
     match /assignmentSubmissions/{submissionId} {
       allow get: if isValidId(submissionId) && (isOwner(existing().studentId) || isAssignmentStaff() || isFinanceStaff() || isComplianceStaff());
       allow list: if isAssignmentStaff() || isFinanceStaff() || isComplianceStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
-      allow create: if isValidId(submissionId) && isSignedIn() && isValidSubmission(incoming()) &&
+      allow create: if isValidId(submissionId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) && isValidSubmission(incoming()) &&
         incoming().studentId == request.auth.uid &&
         incoming().status == 'submitted' &&
         incoming().rewardCredited == false &&
@@ -880,7 +902,7 @@ service cloud.firestore {
     match /withdrawals/{withdrawalId} {
       allow get: if isValidId(withdrawalId) && (isOwner(existing().studentId) || isFinanceStaff() || isComplianceStaff() || isAdmin());
       allow list: if isFinanceStaff() || isComplianceStaff() || isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
-      allow create: if isValidId(withdrawalId) && isSignedIn() && isValidWithdrawal(incoming()) &&
+      allow create: if isValidId(withdrawalId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) && isValidWithdrawal(incoming()) &&
         incoming().studentId == request.auth.uid &&
         incoming().status == 'pending' &&
         exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
@@ -988,7 +1010,7 @@ service cloud.firestore {
 
     // platformSettings (public, legal, payments, portal readable by all; writes strictly Super Admin or delegated Admin)
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments', 'portal', 'reviews', 'complaints'] || isStaff());
+      allow get: if isValidId(settingId) && (settingId in ['public', 'legal', 'payments', 'portal', 'reviews', 'complaints', 'onboarding'] || isStaff());
       allow list: if isStaff();
       allow create, update: if isValidId(settingId) && (isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings')));
       allow delete: if false;
@@ -1044,12 +1066,15 @@ service cloud.firestore {
       allow delete: if isValidId(policySlug) && isSuperAdmin();
     }
 
-    // policyAcceptances (immutable proof of explicit user acceptance)
+    // policyAcceptances (immutable proof of explicit user acceptance — even admins cannot forge acceptance for another user)
     match /policyAcceptances/{acceptanceId} {
-      allow get: if isValidId(acceptanceId) && (isOwner(existing().userId) || isAdmin() || isComplianceStaff());
-      allow list: if isAdmin() || isComplianceStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(acceptanceId) && (isOwner(existing().userId) || isAdmin() || isComplianceStaff() || isVerificationStaff());
+      allow list: if isAdmin() || isComplianceStaff() || isVerificationStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(acceptanceId) && isSignedIn() && isValidPolicyAcceptance(incoming()) &&
-        incoming().userId == request.auth.uid;
+        incoming().userId == request.auth.uid &&
+        (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
+        (!('email' in incoming()) || incoming().email == request.auth.token.email) &&
+        (!('accepted' in incoming()) || incoming().accepted == true);
       allow update, delete: if false;
     }
 
@@ -1250,7 +1275,7 @@ service cloud.firestore {
           resource.data.clientId == request.auth.uid ||
           resource.data.assignedWorkerId == request.auth.uid
         ));
-      allow create: if isValidId(taskId) && isSignedIn() &&
+      allow create: if isValidId(taskId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
         incoming().clientId == request.auth.uid &&
         incoming().status in ['draft', 'open', 'published'] &&
         incoming().budget is number && incoming().budget >= 0 && incoming().budget <= 10000000 &&
@@ -1307,7 +1332,7 @@ service cloud.firestore {
           resource.data.workerId == request.auth.uid ||
           resource.data.clientId == request.auth.uid
         ));
-      allow create: if isValidId(proposalId) && isSignedIn() &&
+      allow create: if isValidId(proposalId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
         incoming().workerId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().proposedAmount is number && incoming().proposedAmount >= 0 &&
@@ -1350,7 +1375,7 @@ service cloud.firestore {
           resource.data.workerId == request.auth.uid ||
           resource.data.clientId == request.auth.uid
         ));
-      allow create: if isValidId(submissionId) && isSignedIn() &&
+      allow create: if isValidId(submissionId) && isSignedIn() && (isStaff() || isActiveVerifiedUser()) &&
         incoming().workerId == request.auth.uid &&
         incoming().taskId is string && incoming().taskId.size() <= 128 &&
         incoming().version is number && incoming().version >= 1 && incoming().version <= 100 &&
@@ -1966,6 +1991,13 @@ service cloud.firestore {
 
     // platformSettings/clientWorkplace (explicitly allowed alongside existing platformSettings rules)
     match /platformSettings/clientWorkplace {
+      allow get: if isSignedIn();
+      allow create, update: if isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings'));
+      allow delete: if false;
+    }
+
+    // platformSettings/onboarding (mandatory client verification & onboarding config)
+    match /platformSettings/onboarding {
       allow get: if isSignedIn();
       allow create, update: if isSuperAdmin() || (isAdmin() && hasStaffPerm('manage_settings'));
       allow delete: if false;

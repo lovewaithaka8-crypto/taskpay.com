@@ -113,6 +113,10 @@ export interface UserRecord {
   restrictedReason?: string;
   assignedAgentId?: string;
   emailVerified?: boolean;
+  emailVerifiedStatus?: 'verified' | 'unverified';
+  profileCompleted?: boolean;
+  onboardingCompleted?: boolean;
+  onboardingCompletedAt?: string;
   photoUrl?: string;
   workplaceActivated?: boolean;
   workplaceActivatedAt?: string;
@@ -528,12 +532,50 @@ export interface PlatformPolicy {
 export interface PolicyAcceptance {
   id: string;
   userId: string;
+  uid?: string;
+  email?: string;
   policyId: string;
   slug: string;
   policyTitle: string;
   version: string;
+  policyVersion?: string;
+  policyRevisionId?: string;
+  accepted?: boolean;
   acceptedAt: string;
-  source: 'registration' | 'reacceptance' | 'google_signup';
+  source: 'registration' | 'reacceptance' | 'google_signup' | 'onboarding';
+}
+
+export type OnboardingProfileField = 'fullName' | 'phone' | 'country' | 'accountType';
+
+export interface OnboardingSettings {
+  enabled: boolean;
+  requireEmailVerification: boolean;
+  requireManualApproval: boolean;
+  enforcePolicyUpdates: boolean;
+  requiredProfileFields: OnboardingProfileField[];
+  requiredPolicySlugs: string[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface OnboardingEvaluation {
+  enabled: boolean;
+  emailVerified: boolean;
+  emailVerificationRequired: boolean;
+  profileComplete: boolean;
+  missingProfileFields: OnboardingProfileField[];
+  policiesComplete: boolean;
+  requiredPolicies: PlatformPolicy[];
+  pendingPolicies: PlatformPolicy[];
+  acceptedPolicyKeys: string[];
+  accountStatus: AccountStatus;
+  accountStatusOk: boolean;
+  accountBlockedReason?: string;
+  manualApprovalRequired: boolean;
+  approvalComplete: boolean;
+  allRequirementsMet: boolean;
+  canAccessWorkplace: boolean;
+  firstIncompleteStep: 1 | 2 | 3 | 4;
 }
 
 export interface PaymentGatewayConfig {

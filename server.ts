@@ -52,6 +52,7 @@ import {
   handleMarketplaceStatus,
   handleReviewWork,
 } from './server/marketplaceCore.js';
+import { handleGetOnboardingStatus } from './server/onboardingGuard.js';
 
 interface RawBodyRequest extends Request {
   rawBody?: Buffer;
@@ -78,6 +79,12 @@ async function startServer() {
   // Health check
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'taskpay-api' });
+  });
+
+  // Server-evaluated client onboarding compliance status
+  app.get('/api/onboarding/status', async (req: Request, res: Response) => {
+    const result = await handleGetOnboardingStatus(req.headers.authorization);
+    res.status(result.status).json(result.body);
   });
 
   // Payment config & admin integration status

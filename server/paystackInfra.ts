@@ -15,6 +15,7 @@ import {
   requireFirebaseAuth,
   writePaymentAudit,
 } from './paystackCore.js';
+import { checkClientOnboardingAccess } from './onboardingGuard.js';
 import {
   type SupportedCountryCode,
   canRequeryDva,
@@ -477,6 +478,10 @@ export async function handleInitializeDeposit(
   }
 
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   const status = getIntegrationStatus();
   if (!db || !status.readyForLiveCollections) {
     return missingConfigResponse(

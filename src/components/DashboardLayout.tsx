@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -125,6 +125,7 @@ const ADMIN_ITEMS: NavItem[] = [
   { to: '/admin', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, end: true, requiredPermission: 'view_overview' },
   { to: '/admin/marketplace', label: 'Marketplace Tasks', icon: <Store className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
   { to: '/admin/clients', label: 'Client Management Centre', icon: <ShieldCheck className="w-4 h-4" />, requiredPermission: 'manage_students' },
+  { to: '/admin/onboarding', label: 'Onboarding & Compliance', icon: <UserCheck className="w-4 h-4" />, requiredPermission: 'manage_students' },
   { to: '/admin/students', label: 'Users & Clients', icon: <Users className="w-4 h-4" />, requiredPermission: 'manage_students' },
   { to: '/admin/assignments', label: 'Assignments', icon: <Briefcase className="w-4 h-4" />, requiredPermission: 'manage_assignments' },
   { to: '/admin/submissions', label: 'Submissions', icon: <ClipboardCheck className="w-4 h-4" />, requiredPermission: 'review_submissions' },
@@ -163,12 +164,25 @@ export function DashboardLayout({ mode }: { mode: 'student' | 'admin' | 'client'
     firebaseUser,
     sendVerification,
     refreshAuthProfile,
+    needsOnboarding,
+    onboardingLoading,
   } = useAuth();
   const { portalSettings } = usePlatform();
   const navigate = useNavigate();
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState('');
+
+  if (mode !== 'admin' && !isStaff && !onboardingLoading && needsOnboarding) {
+    return (
+      <Navigate
+        to="/onboarding"
+        state={{ from: `${location.pathname}${location.search}` }}
+        replace
+      />
+    );
+  }
 
   const items =
     mode === 'admin'

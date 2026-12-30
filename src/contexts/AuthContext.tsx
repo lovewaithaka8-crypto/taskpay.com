@@ -25,7 +25,10 @@ import {
 } from '../lib/firebase';
 import {
   AccountStatus,
+  OnboardingEvaluation,
+  OnboardingSettings,
   PlatformSettings,
+  PolicyAcceptance,
   SelfSignupAccountType,
   StaffProfile,
   StudentProfile,
@@ -33,6 +36,11 @@ import {
   UserRole,
   Wallet,
 } from '../lib/types';
+import {
+  DEFAULT_ONBOARDING_SETTINGS,
+  fetchUserOnboardingEvaluation,
+  loadOnboardingSettings,
+} from '../lib/onboardingService';
 import {
   PermissionKey,
   hasPermission as checkPermission,
@@ -55,6 +63,7 @@ export interface LoginResult {
   effectivePermissions: PermissionKey[];
   emailVerified: boolean;
   isRevokedStaff: boolean;
+  needsOnboarding: boolean;
 }
 
 interface AuthContextValue {
@@ -95,6 +104,17 @@ interface AuthContextValue {
   refreshAuthProfile: () => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  onboardingSettings: OnboardingSettings;
+  onboardingStatus: OnboardingEvaluation | null;
+  onboardingAcceptances: PolicyAcceptance[];
+  onboardingLoading: boolean;
+  needsOnboarding: boolean;
+  refreshOnboardingStatus: (
+    overrideUser?: User | null,
+    overrideUserDoc?: UserRecord | null,
+    overrideStudentDoc?: StudentProfile | null,
+    overrideStaffDoc?: StaffProfile | null
+  ) => Promise<OnboardingEvaluation | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -158,6 +178,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [staffProfile, setStaffProfile] = useState<StaffProfile | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [onboardingSettings, setOnboardingSettings] = useState<OnboardingSettings>(
+    DEFAULT_ONBOARDING_SETTINGS
+  );
+  const [onboardingStatus, setOnboardingStatus] = useState<OnboardingEvaluation | null>(null);
+  const [onboardingAcceptances, setOnboardingAcceptances] = useState<PolicyAcceptance[]>([]);
+  const [onboardingLoading, setOnboardingLoading] = useState(true);
+
+  const refreshOnboardingStatus = useCallback(
+    async (
+      overrideUser?: User | null,
+      overrideUserDoc?: UserRecord | null,
+      overrideStudentDoc?: StudentProfile | null,
+      overrideStaffDoc?: StaffProfile | null
+    ): Promise<OnboardingEvaluation | null> => {
+      const targetUser = overrideUser !== undefined ? overrideUser : auth.currentUser;
+      if (!targetUser) {
+        setOnboardingStatus(null);
+        setOnboardingAcceptances([]);
+        setOnboardingLoading(false);
+        return null;
+      }
+
+      setOnboardingLoading(true);
+      try {
+        const targetUserDoc = overrideUserDoc !== undefined ? overrideUserDoc : userRecord;
+        const targetStudentDoc =
+          overrideStudentDoc !== undefined ? overrideStudentDoc : studentProfile;
+        const targetStaffDoc = overrideStaffDoc !== undefined ? overrideStaffDoc : staffProfile;
+
+        const [obSettings, publicSnap] = await Promise.all([
+          loadOnboardingSettings(),
+          getDoc(doc(db, 'platformSettings', 'public')).catch(() => null),
+        ]);
+
+        const platformManualApprovalRequired =
+          publicSnap && publicSnap.exists()
+            ? publicSnap.data()?.['manualApprovalRequired'] === true
+            : false;
+
+        const roleState = computeRoleState(targetUser, targetStaffDoc, targetUserDoc);
+        const targetIsStaff = STAFF_ROLES.includes(roleState.effectiveRole);
+
+        const { evaluation, acceptances } = await fetchUserOnboardingEvaluation({
+          uid: targetUser.uid,
+          firebaseEmailVerified: targetUser.emailVerified,
+          userRecord: targetUserDoc,
+          studentProfile: targetStudentDoc,
+          settings: obSettings,
+          platformManualApprovalRequired,
+          isStaff: targetIsStaff,
+        });
+
+        setOnboardingSettings(obSettings);
+        setOnboardingStatus(evaluation);
+        setOnboardingAcceptances(acceptances);
+        return evaluation;
+      } catch (err) {
+        console.warn('Onboarding status check warning:', err);
+        return null;
+      } finally {
+        setOnboardingLoading(false);
+      }
+    },
+    [userRecord, studentProfile, staffProfile]
+  );
 
   const ensureUserRecords = useCallback(
     async (
@@ -350,20 +435,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setStudentProfile(null);
         setStaffProfile(null);
         setWallet(null);
+        setOnboardingStatus(null);
+        setOnboardingAcceptances([]);
+        setOnboardingLoading(false);
         return;
       }
       setFirebaseUser(fbUser);
+      setOnboardingLoading(true);
       try {
         const { userDoc, studentDoc, staffDoc, walletDoc } = await ensureUserRecords(fbUser);
         setUserRecord(userDoc);
         setStudentProfile(studentDoc);
         setStaffProfile(staffDoc);
         setWallet(walletDoc);
+        await refreshOnboardingStatus(fbUser, userDoc, studentDoc, staffDoc);
       } catch (err) {
         console.error('Failed loading user records:', err);
+        setOnboardingLoading(false);
       }
     },
-    [ensureUserRecords]
+    [ensureUserRecords, refreshOnboardingStatus]
   );
 
   useEffect(() => {
@@ -402,7 +493,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStudentProfile(studentDoc);
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
+      const evalRes = await refreshOnboardingStatus(cred.user, userDoc, studentDoc, staffDoc);
       const roleState = computeRoleState(cred.user, staffDoc, userDoc);
+      const isTargetStaff = STAFF_ROLES.includes(roleState.effectiveRole);
       await logAuditEvent({
         action: 'user_login_google',
         targetType: 'users',
@@ -422,6 +515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         effectivePermissions: roleState.effectivePermissions,
         emailVerified: cred.user.emailVerified,
         isRevokedStaff: roleState.isRevokedStaff,
+        needsOnboarding: Boolean(!isTargetStaff && evalRes && !evalRes.canAccessWorkplace),
       };
     },
     [ensureUserRecords]
@@ -466,6 +560,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStudentProfile(studentDoc);
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
+      await refreshOnboardingStatus(cred.user, userDoc, studentDoc, staffDoc);
       await logAuditEvent({
         action: `${safeType}_registered`,
         targetType: 'users',
@@ -498,7 +593,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStudentProfile(studentDoc);
       setStaffProfile(staffDoc);
       setWallet(walletDoc);
+      const evalRes = await refreshOnboardingStatus(cred.user, userDoc, studentDoc, staffDoc);
       const roleState = computeRoleState(cred.user, staffDoc, userDoc);
+      const isTargetStaff = STAFF_ROLES.includes(roleState.effectiveRole);
       await logAuditEvent({
         action: 'user_login_email',
         targetType: 'users',
@@ -518,6 +615,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         effectivePermissions: roleState.effectivePermissions,
         emailVerified: cred.user.emailVerified,
         isRevokedStaff: roleState.isRevokedStaff,
+        needsOnboarding: Boolean(!isTargetStaff && evalRes && !evalRes.canAccessWorkplace),
       };
     },
     [ensureUserRecords]
@@ -564,6 +662,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setStudentProfile(null);
     setStaffProfile(null);
     setWallet(null);
+    setOnboardingStatus(null);
+    setOnboardingAcceptances([]);
+    setOnboardingLoading(false);
   }, []);
 
   const roleState = firebaseUser
@@ -579,6 +680,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isStaff = STAFF_ROLES.includes(effectiveRole);
   const isAdmin = effectiveRole === 'super_admin' || effectiveRole === 'admin';
   const isSuperAdmin = effectiveRole === 'super_admin';
+  const needsOnboarding = Boolean(
+    firebaseUser &&
+      !isStaff &&
+      onboardingSettings.enabled &&
+      onboardingStatus &&
+      !onboardingStatus.canAccessWorkplace
+  );
 
   const hasPermission = useCallback(
     (key?: PermissionKey) => checkPermission(effectiveRole, effectivePermissions, key),
@@ -608,6 +716,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshAuthProfile,
         sendResetEmail,
         logout,
+        onboardingSettings,
+        onboardingStatus,
+        onboardingAcceptances,
+        onboardingLoading,
+        needsOnboarding,
+        refreshOnboardingStatus,
       }}
     >
       {children}

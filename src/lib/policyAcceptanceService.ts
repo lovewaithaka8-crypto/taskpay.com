@@ -1,10 +1,22 @@
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { PlatformPolicy, PolicyAcceptance } from './types';
 import { loadPublishedPolicies } from './policies';
 import { sanitizeId } from './validators';
 
-export const CORE_REQUIRED_POLICY_SLUGS = ['terms-and-conditions', 'privacy-policy'];
+export const CORE_REQUIRED_POLICY_SLUGS = [
+  'terms-and-conditions',
+  'privacy-policy',
+  'payment-policy',
+];
+
+export function buildPolicyRevisionId(
+  policy: Pick<PlatformPolicy, 'policyId' | 'slug' | 'version' | 'lastUpdated' | 'effectiveDate'>
+): string {
+  const datePart = (policy.lastUpdated || policy.effectiveDate || '').slice(0, 10);
+  const raw = `${policy.policyId || policy.slug}_v${policy.version}_${datePart || 'base'}`;
+  return sanitizeId(raw).slice(0, 80);
+}
 
 function makeAcceptanceDocId(userId: string, slug: string, version: string): string {
   const safeVer = version.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -13,28 +25,52 @@ function makeAcceptanceDocId(userId: string, slug: string, version: string): str
 
 /**
  * Records explicit user acceptance of one or more policy documents into Firestore.
+ * Stores immutable, auditable metadata tied strictly to the authenticated user.
  * Never call automatically without an explicit user action.
  */
 export async function recordPolicyAcceptances(params: {
   userId: string;
-  policies: Pick<PlatformPolicy, 'policyId' | 'slug' | 'title' | 'version'>[];
+  email?: string;
+  policies: Pick<
+    PlatformPolicy,
+    'policyId' | 'slug' | 'title' | 'version' | 'lastUpdated' | 'effectiveDate'
+  >[];
   source: PolicyAcceptance['source'];
-}): Promise<void> {
+}): Promise<PolicyAcceptance[]> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== params.userId) {
+    throw new Error('You must be signed in as the account owner to record policy acceptance.');
+  }
+
   const now = new Date().toISOString();
+  const authenticatedEmail = (currentUser.email || params.email || '').toLowerCase().slice(0, 200);
+  const recorded: PolicyAcceptance[] = [];
+
   await Promise.all(
     params.policies.map(async (p) => {
       const id = makeAcceptanceDocId(params.userId, p.slug, p.version);
-      await setDoc(doc(db, 'policyAcceptances', id), {
+      const revisionId = buildPolicyRevisionId(p);
+      const cleanVersion = p.version.slice(0, 24);
+      const payload: Omit<PolicyAcceptance, 'id'> = {
         userId: params.userId,
-        policyId: p.policyId,
+        uid: params.userId,
+        ...(authenticatedEmail ? { email: authenticatedEmail } : {}),
+        policyId: p.policyId.slice(0, 40),
         slug: p.slug,
         policyTitle: p.title.slice(0, 200),
-        version: p.version.slice(0, 24),
+        version: cleanVersion,
+        policyVersion: cleanVersion,
+        policyRevisionId: revisionId,
+        accepted: true,
         acceptedAt: now,
         source: params.source,
-      });
+      };
+      await setDoc(doc(db, 'policyAcceptances', id), payload);
+      recorded.push({ id, ...payload });
     })
   );
+
+  return recorded;
 }
 
 /**
@@ -51,26 +87,38 @@ export async function getUserPolicyAcceptances(userId: string): Promise<PolicyAc
 }
 
 /**
+ * Returns whether a specific policy acceptance record validly satisfies the
+ * current published version of a policy.
+ */
+export function isPolicyAcceptedAtVersion(
+  acceptances: PolicyAcceptance[],
+  policy: Pick<PlatformPolicy, 'slug' | 'policyId' | 'version'>
+): boolean {
+  return acceptances.some((a) => {
+    if (a.accepted === false) return false;
+    const slugMatch = a.slug === policy.slug || a.policyId === policy.policyId;
+    const acceptedVer = a.policyVersion || a.version;
+    return slugMatch && acceptedVer === policy.version;
+  });
+}
+
+/**
  * Returns published policies that explicitly require renewed acceptance where the
- * student has not yet recorded acceptance for the current published version.
- * Only checks policies flagged `requiresReacceptance` that are stored in Firestore
- * (or core required Terms & Privacy when the user has already recorded acceptances
- * or an admin explicitly bumped versions).
+ * client has not yet recorded acceptance for the current published version.
  */
 export async function getPendingReacceptancePolicies(
-  userId: string
+  userId: string,
+  requiredSlugs: string[] = CORE_REQUIRED_POLICY_SLUGS
 ): Promise<PlatformPolicy[]> {
   const [published, acceptances] = await Promise.all([
     loadPublishedPolicies(),
     getUserPolicyAcceptances(userId),
   ]);
 
-  const acceptedSet = new Set(acceptances.map((a) => `${a.slug}::${a.version}`));
-
+  const slugSet = new Set(requiredSlugs);
   return published.filter((policy) => {
-    const isRequired =
-      Boolean(policy.requiresReacceptance) || CORE_REQUIRED_POLICY_SLUGS.includes(policy.slug);
+    const isRequired = Boolean(policy.requiresReacceptance) || slugSet.has(policy.slug);
     if (!isRequired) return false;
-    return !acceptedSet.has(`${policy.slug}::${policy.version}`);
+    return !isPolicyAcceptedAtVersion(acceptances, policy);
   });
 }

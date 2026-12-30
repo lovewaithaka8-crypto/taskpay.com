@@ -14,7 +14,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from '../../components/UIPrimitives';
 
 export function AuthActionPage() {
-  const { refreshAuthProfile } = useAuth();
+  const { firebaseUser, isStaff, refreshAuthProfile } = useAuth();
   const [params] = useSearchParams();
   const mode = params.get('mode') || '';
   const oobCode = params.get('oobCode') || '';
@@ -165,8 +165,13 @@ export function AuthActionPage() {
               <CheckCircle2 className="w-5 h-5 text-[#00D98B] shrink-0 mt-0.5" />
               <p>{message}</p>
             </div>
-            <Link to="/login" className={`${primaryBtnClass} w-full`}>
-              Return to TASKPAY Sign In
+            <Link
+              to={mode === 'verifyEmail' && firebaseUser && !isStaff ? '/onboarding' : '/login'}
+              className={`${primaryBtnClass} w-full`}
+            >
+              {mode === 'verifyEmail' && firebaseUser && !isStaff
+                ? 'Continue Onboarding'
+                : 'Return to TASKPAY Sign In'}
             </Link>
           </div>
         )}

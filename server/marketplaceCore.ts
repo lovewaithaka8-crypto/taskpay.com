@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminConfigStatus, getAdminDbOrNull } from './firebaseAdmin.js';
 import { type HttpResult, requireFirebaseAuth } from './paystackCore.js';
+import { checkClientOnboardingAccess } from './onboardingGuard.js';
 
 const SUPER_ADMIN_EMAIL = 'sswastasksorg@gmail.com';
 const ASSIGNMENT_ROLES = new Set([
@@ -91,6 +92,10 @@ export async function handleAcceptProposal(
   const actor = auth.actor;
 
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   if (!db) {
     return {
       status: 503,
@@ -247,6 +252,10 @@ export async function handleReviewWork(
   const actor = auth.actor;
 
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   if (!db) {
     return {
       status: 503,

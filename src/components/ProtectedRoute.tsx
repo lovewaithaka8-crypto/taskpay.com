@@ -11,6 +11,7 @@ export function ProtectedRoute({
   children,
   requireStaff = false,
   requireActivated = false,
+  requireOnboarding = false,
   allowedRoles,
   requiredPermission,
   loginPath,
@@ -18,6 +19,7 @@ export function ProtectedRoute({
   children: React.ReactNode;
   requireStaff?: boolean;
   requireActivated?: boolean;
+  requireOnboarding?: boolean;
   allowedRoles?: UserRole[];
   requiredPermission?: PermissionKey;
   loginPath?: string;
@@ -31,10 +33,13 @@ export function ProtectedRoute({
     effectiveRole,
     hasPermission,
     logout,
+    onboardingLoading,
+    needsOnboarding,
   } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
+  const shouldEnforceOnboarding = (requireOnboarding || requireActivated) && !requireStaff;
   const [activationCheckDone, setActivationCheckDone] = useState(!requireActivated);
   const [activationRequired, setActivationRequired] = useState(true);
 
@@ -89,15 +94,36 @@ export function ProtectedRoute({
     navigate(requireStaff ? '/staff/login' : '/', { replace: true });
   };
 
-  // Deny suspended accounts from every protected workspace
-  if (userRecord?.accountStatus === 'suspended') {
+  // Deny suspended, restricted, rejected, or deactivated accounts from every protected workspace
+  const blockedStatus = userRecord?.accountStatus;
+  if (
+    blockedStatus === 'suspended' ||
+    blockedStatus === 'restricted' ||
+    blockedStatus === 'rejected' ||
+    blockedStatus === 'deactivated'
+  ) {
+    const statusTitle =
+      blockedStatus === 'suspended'
+        ? 'Account Suspended'
+        : blockedStatus === 'restricted'
+        ? 'Account Restricted'
+        : blockedStatus === 'rejected'
+        ? 'Application Not Approved'
+        : 'Account Deactivated';
+    const statusMessage =
+      blockedStatus === 'restricted' && userRecord?.restrictedReason
+        ? userRecord.restrictedReason
+        : blockedStatus === 'rejected' && userRecord?.rejectionReason
+        ? userRecord.rejectionReason
+        : blockedStatus === 'suspended'
+        ? 'Your TASKPAY.COM account is currently suspended. Contact platform support if you believe this is an error.'
+        : 'Your TASKPAY.COM account does not currently have active workspace access. Contact platform support for assistance.';
+
     return (
       <div className="min-h-screen bg-[#050A12] text-[#F8FAFC] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-[#0D1726] border border-white/10 rounded-2xl p-8 text-center">
-          <h1 className="text-xl font-bold mb-2">Account Suspended</h1>
-          <p className="text-sm text-[#94A3B8] mb-6 leading-relaxed">
-            Your TASKPAY.COM account is currently suspended. Contact platform support if you believe this is an error.
-          </p>
+          <h1 className="text-xl font-bold mb-2">{statusTitle}</h1>
+          <p className="text-sm text-[#94A3B8] mb-6 leading-relaxed">{statusMessage}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link to="/contact" className={secondaryBtnClass}>
               Contact Support
@@ -151,6 +177,26 @@ export function ProtectedRoute({
 
   const roleAllowed = !allowedRoles || allowedRoles.includes(effectiveRole);
   const permAllowed = !requiredPermission || hasPermission(requiredPermission);
+
+  // Enforce mandatory client onboarding before workplace or activation access
+  if (shouldEnforceOnboarding && !isStaff) {
+    if (onboardingLoading) {
+      return (
+        <div className="min-h-screen bg-[#050A12] flex items-center justify-center">
+          <div className="text-sm text-[#94A3B8]">Checking account verification...</div>
+        </div>
+      );
+    }
+    if (needsOnboarding && location.pathname !== '/onboarding') {
+      return (
+        <Navigate
+          to="/onboarding"
+          state={{ from: `${location.pathname}${location.search}` }}
+          replace
+        />
+      );
+    }
+  }
 
   if (requireActivated && !isStaff) {
     if (!activationCheckDone) {

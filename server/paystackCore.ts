@@ -13,6 +13,7 @@ import {
   validateActivationVerification,
   verifyAnyPaystackWebhookSignature,
 } from './paystackUtils.js';
+import { checkClientOnboardingAccess } from './onboardingGuard.js';
 
 export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'sswastasksorg@gmail.com';
 const PAYSTACK_API_BASE = 'https://api.paystack.co';
@@ -430,6 +431,10 @@ export async function handleInitializeActivation(
 
   const status = getIntegrationStatus();
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   if (!status.readyForLiveCollections || !db) {
     const missing = status.missingEnvVars.filter(
       (v) => v.startsWith('PAYSTACK_SECRET_KEY') || v.startsWith('FIREBASE_')
@@ -954,6 +959,10 @@ export async function handleRequestWithdrawal(
   }
 
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   if (!db) {
     return missingConfigResponse(
       getAdminConfigStatus().missingVars,

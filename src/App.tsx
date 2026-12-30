@@ -27,6 +27,7 @@ import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { AuthActionPage } from './pages/auth/AuthActionPage';
 import { AcceptInvitationPage } from './pages/auth/AcceptInvitationPage';
+import { OnboardingPage } from './pages/onboarding/OnboardingPage';
 import { StaffLoginPage } from './pages/staff/StaffLoginPage';
 import { StaffInvitationPage } from './pages/staff/StaffInvitationPage';
 import { StaffPortalHome } from './pages/staff/StaffPortalHome';
@@ -91,6 +92,7 @@ import { AdminPaystack } from './pages/admin/AdminPaystack';
 import { AdminCommercialControl } from './pages/admin/AdminCommercialControl';
 import { AdminMarketplace } from './pages/admin/AdminMarketplace';
 import { AdminPortalSettings } from './pages/admin/AdminPortalSettings';
+import { AdminOnboardingCompliance } from './pages/admin/AdminOnboardingCompliance';
 import { ClientPortal } from './pages/client/ClientPortal';
 import { WorkerPortal } from './pages/worker/WorkerPortal';
 import { AgentPortal } from './pages/agent/AgentPortal';
@@ -159,11 +161,21 @@ export default function App() {
               <Route path="/staff/login" element={<StaffLoginPage />} />
               <Route path="/staff-invitation/:token" element={<StaffInvitationPage />} />
 
+              {/* Mandatory 4-Step Client Onboarding & Verification */}
+              <Route
+                path="/onboarding"
+                element={
+                  <ProtectedRoute>
+                    <OnboardingPage />
+                  </ProtectedRoute>
+                }
+              />
+
               {/* Workplace Activation & Server-Verified Paystack Callback */}
               <Route
                 path="/activate-workplace"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireOnboarding>
                     <ActivateWorkplacePage />
                   </ProtectedRoute>
                 }
@@ -365,6 +377,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="onboarding"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="verify_students">
+                      <AdminOnboardingCompliance />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="students"
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
@@ -419,7 +439,7 @@ export default function App() {
               <Route
                 path="/dashboard"
                 element={
-                  <ProtectedRoute requireActivated>
+                  <ProtectedRoute requireOnboarding requireActivated>
                     <DashboardLayout mode="student" />
                   </ProtectedRoute>
                 }
@@ -452,7 +472,7 @@ export default function App() {
               <Route
                 path="/client"
                 element={
-                  <ProtectedRoute requireActivated>
+                  <ProtectedRoute requireOnboarding requireActivated>
                     <DashboardLayout mode="client" />
                   </ProtectedRoute>
                 }
@@ -476,7 +496,7 @@ export default function App() {
               <Route
                 path="/worker"
                 element={
-                  <ProtectedRoute requireActivated>
+                  <ProtectedRoute requireOnboarding requireActivated>
                     <DashboardLayout mode="worker" />
                   </ProtectedRoute>
                 }
@@ -499,7 +519,7 @@ export default function App() {
               <Route
                 path="/agent"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireOnboarding>
                     <DashboardLayout mode="agent" />
                   </ProtectedRoute>
                 }
@@ -511,7 +531,7 @@ export default function App() {
               <Route
                 path="/connect"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireOnboarding>
                     <RoleAwareConnectLayout />
                   </ProtectedRoute>
                 }
@@ -549,6 +569,14 @@ export default function App() {
                   element={
                     <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
                       <ClientManagementCentre basePath="/admin/clients" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="onboarding"
+                  element={
+                    <ProtectedRoute requireStaff loginPath="/staff/login" requiredPermission="manage_students">
+                      <AdminOnboardingCompliance />
                     </ProtectedRoute>
                   }
                 />

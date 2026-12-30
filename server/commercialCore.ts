@@ -12,6 +12,7 @@ import {
   requireFirebaseAuth,
   writePaymentAudit,
 } from './paystackCore.js';
+import { checkClientOnboardingAccess } from './onboardingGuard.js';
 import { generatePaymentReference, isValidPaymentReference, validateActivationVerification } from './paystackUtils.js';
 import {
   type CommercialControlSettings,
@@ -518,6 +519,10 @@ export async function handleInitializePremiumCheckout(
   }
 
   const db = getAdminDbOrNull();
+  const onboardingCheck = await checkClientOnboardingAccess(actor, db);
+  if (!onboardingCheck.allowed) {
+    return { status: onboardingCheck.status, body: onboardingCheck.body };
+  }
   const status = getIntegrationStatus();
   if (!db || !status.readyForLiveCollections) {
     return missingConfigResponse(

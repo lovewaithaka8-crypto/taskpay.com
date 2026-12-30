@@ -115,6 +115,27 @@ export function LoginPage() {
       return;
     }
 
+    const isNonStaffRole =
+      result.effectiveRole === 'student' ||
+      result.effectiveRole === 'client' ||
+      result.effectiveRole === 'worker' ||
+      result.effectiveRole === 'agent';
+
+    if (isNonStaffRole && result.needsOnboarding) {
+      const safeFrom =
+        from &&
+        from.startsWith('/') &&
+        !from.startsWith('/login') &&
+        !from.startsWith('/register') &&
+        !from.startsWith('/admin') &&
+        !from.startsWith('/staff')
+          ? from
+          : undefined;
+      pushToast('Complete your account verification and onboarding to access your workplace.', 'info');
+      navigate('/onboarding', { state: safeFrom ? { from: safeFrom } : undefined, replace: true });
+      return;
+    }
+
     const landing = getDefaultLandingRoute(
       result.effectiveRole,
       result.effectivePermissions
@@ -126,11 +147,6 @@ export function LoginPage() {
     // Only honor "from" when it matches the user's verified role boundary
     if (from && from.startsWith('/') && !from.startsWith('/login') && !from.startsWith('/register')) {
       const isRestrictedRoute = from.startsWith('/admin') || from.startsWith('/staff');
-      const isNonStaffRole =
-        result.effectiveRole === 'student' ||
-        result.effectiveRole === 'client' ||
-        result.effectiveRole === 'worker' ||
-        result.effectiveRole === 'agent';
       if (isRestrictedRoute && isNonStaffRole) {
         navigate(landing, { replace: true });
         return;
